@@ -38,35 +38,38 @@ export function JoinGate({ code, state }: { code: string; state: PublicState }) 
 
   return (
     <form
-      className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 pt-4 pb-16 sm:px-6"
+      className="mx-auto flex w-full max-w-[880px] flex-col gap-7 px-4 pt-16 pb-16 sm:px-6"
       onSubmit={(event) => {
         event.preventDefault();
         void join();
       }}
     >
-      <div>
-        <p className="font-display text-xl tracking-[0.2em] text-drift uppercase">{t("join.title")}</p>
-        <h1 className="glow-lumen font-display text-7xl leading-none tracking-[0.2em] text-foam">{code}</h1>
+      <header className="flex flex-col items-center gap-3 text-center">
+        <p className="font-display text-xl leading-none tracking-[0.3em] text-lumen uppercase">{t("join.title")}</p>
+        <h1 className="glitch glitch-sm text-7xl tracking-[0.14em]">{code}</h1>
+      </header>
+      <div className="grid items-start gap-7 md:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="panel flex flex-col gap-4 p-5">
+          <h2 className="pane-title">{t("create.step.you")}</h2>
+          <PlayerFields
+            name={profile.name}
+            avatar={profile.avatar}
+            autoFocus
+            invalid={nameMissing && profile.name.trim() === ""}
+            onName={(name) => {
+              setNameMissing(false);
+              profile.setName(name);
+            }}
+            onAvatar={profile.setAvatar}
+          />
+          <Button type="submit" variant="gold" size="lg" disabled={pending} className="mt-1 h-12 w-full text-xl">
+            {t("join.cta")}
+          </Button>
+        </section>
+        <section className="panel p-5">
+          <DeckList state={state} />
+        </section>
       </div>
-      <section className="panel flex flex-col gap-5 p-5 sm:p-6">
-        <PlayerFields
-          name={profile.name}
-          avatar={profile.avatar}
-          autoFocus
-          invalid={nameMissing && profile.name.trim() === ""}
-          onName={(name) => {
-            setNameMissing(false);
-            profile.setName(name);
-          }}
-          onAvatar={profile.setAvatar}
-        />
-        <Button type="submit" size="lg" disabled={pending} className="w-full">
-          {t("join.cta")}
-        </Button>
-      </section>
-      <section className="panel p-5 sm:p-6">
-        <DeckList state={state} />
-      </section>
     </form>
   );
 }

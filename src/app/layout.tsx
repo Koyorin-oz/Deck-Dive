@@ -2,9 +2,9 @@ import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, VT323 } from "next/font/google";
 import { cookies, headers } from "next/headers";
-import { Backdrop } from "@/components/sea/backdrop";
+import { Scene } from "@/components/sea/scene";
 import { Sprite } from "@/components/sea/sprite";
-import { TopBar } from "@/components/site/top-bar";
+import { Chrome } from "@/components/site/chrome";
 import { Toaster } from "@/components/ui/sonner";
 import { pickLocale } from "@/lib/i18n/messages";
 import { I18nProvider, LOCALE_COOKIE } from "@/lib/i18n/provider";
@@ -45,7 +45,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const locale = pickLocale(jar.get(LOCALE_COOKIE)?.value, head.get("accept-language"));
   return (
     <I18nProvider initialLocale={locale}>
-      <TopBar />
+      <Chrome />
       <main className="flex flex-1 flex-col">{children}</main>
       <Toaster />
     </I18nProvider>
@@ -59,10 +59,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} ${vt323.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col">
-        <Backdrop />
+        <Scene />
         <Suspense fallback={<Boot />}>
           <Shell>{children}</Shell>
         </Suspense>
+        <div aria-hidden className="vignette" />
         <div aria-hidden className="scanlines" />
       </body>
     </html>

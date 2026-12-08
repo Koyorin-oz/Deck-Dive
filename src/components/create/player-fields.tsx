@@ -20,7 +20,7 @@ interface PlayerFieldsProps {
 export function PlayerFields({ name, avatar, onName, onAvatar, invalid, autoFocus }: PlayerFieldsProps) {
   const { t } = useI18n();
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <Label htmlFor="player-name">{t("create.name")}</Label>
         <Input
@@ -44,7 +44,7 @@ export function PlayerFields({ name, avatar, onName, onAvatar, invalid, autoFocu
             const next = value[0] as AvatarId | undefined;
             if (next) onAvatar(next);
           }}
-          className="grid w-full grid-cols-4 gap-2 sm:grid-cols-8"
+          className="grid w-full grid-cols-4 gap-2"
         >
           {AVATARS.map((id) => (
             <ToggleGroupItem
@@ -52,7 +52,7 @@ export function PlayerFields({ name, avatar, onName, onAvatar, invalid, autoFocu
               value={id}
               aria-label={t(`avatar.${id}`)}
               title={t(`avatar.${id}`)}
-              className="h-16 w-full min-w-0 px-0 aria-pressed:bg-shallow aria-pressed:shadow-[inset_0_0_0_3px_var(--color-lumen)]"
+              className="h-16 w-full min-w-0 px-0"
             >
               <Sprite id={id} size={40} />
             </ToggleGroupItem>

@@ -38,14 +38,18 @@
   --color-abyss: #050a14;
   --color-deep: #0a1424;
   --color-shallow: #101d33;
-  --color-line: #1e3050;
+  --color-line: #1b3050;
+  --color-ink: #060d1a;
+  --color-ember: #ff9f43;
   --color-foam: #e8f1ff;
   --color-drift: #8ea3c7;
   --color-lumen: #4de3ff;
   --color-coral: #ff5d8f;
   --color-gold: #ffd166;
   --color-kelp: #5dffb0;
-  --color-violet: #bfa7ff;
+  --color-violet: #9d7bff;
+  --color-rare: #ff5252;
+  --color-plankton: #8fa3c4;
 
   --animate-bob: bob 3.2s ease-in-out infinite;
   --animate-rise: rise 9s linear infinite;
@@ -55,6 +59,67 @@
   --animate-sink: sink 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-sonar: sonar 2.4s ease-out infinite;
   --animate-shake: shake 0.4s steps(4) both;
+  --animate-card: card-in 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) backwards;
+  --animate-float: float 1.9s ease-in-out infinite;
+
+  @keyframes card-in {
+    0% {
+      transform: translateY(-26px) scale(0.96);
+      opacity: 0;
+    }
+    100% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-5px);
+    }
+  }
+  @keyframes flicker {
+    0%,
+    92.5%,
+    95.5%,
+    100% {
+      opacity: 1;
+    }
+    93% {
+      opacity: 0.62;
+    }
+    94% {
+      opacity: 0.94;
+    }
+    95% {
+      opacity: 0.7;
+    }
+  }
+  @keyframes sweep {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes drift {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(48px);
+    }
+  }
+  @keyframes hot {
+    0%,
+    100% {
+      opacity: 0.55;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
 
   @keyframes bob {
     0%,
@@ -155,12 +220,14 @@
   --accent: #101d33;
   --accent-foreground: #e8f1ff;
   --destructive: #ff5d8f;
-  --border: #1e3050;
-  --input: #1e3050;
+  --border: #1b3050;
+  --input: #1b3050;
   --ring: #4de3ff;
   --radius: 0px;
-  /* 0 at the surface, 1 on the trench floor: the page darkens as you sink. */
-  --depth: 0;
+  /* The scene behind every screen: where the surface sits, how dark the water is, whether the reef shows. */
+  --waterline: -45vh;
+  --depth: 0.5;
+  --reef: 0;
 }
 
 @layer base {
@@ -172,7 +239,8 @@
     background: var(--color-abyss);
   }
   body {
-    @apply bg-background text-foreground;
+    /* No fill of its own: the scene is painted behind it. */
+    @apply text-foreground;
   }
   ::selection {
     background: var(--color-lumen);
@@ -198,13 +266,153 @@
   );
 }
 
+/* Two steps per corner, for the larger plates. */
+@utility px-notch {
+  clip-path: polygon(
+    0 8px,
+    4px 8px,
+    4px 4px,
+    8px 4px,
+    8px 0,
+    calc(100% - 8px) 0,
+    calc(100% - 8px) 4px,
+    calc(100% - 4px) 4px,
+    calc(100% - 4px) 8px,
+    100% 8px,
+    100% calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 4px),
+    calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 8px) 100%,
+    8px 100%,
+    8px calc(100% - 4px),
+    4px calc(100% - 4px),
+    4px calc(100% - 8px),
+    0 calc(100% - 8px)
+  );
+}
+
 @layer components {
+  /* A panel is a dark pane inside two rings, never a rounded box. */
   .panel {
-    @apply px-corners bg-deep/85;
+    background: rgb(8 15 28 / 0.84);
     box-shadow:
-      inset 0 0 0 2px var(--color-line),
-      inset 0 0 0 4px rgb(5 10 20 / 0.6);
-    backdrop-filter: blur(6px);
+      0 0 0 2px var(--color-ink),
+      0 0 0 4px var(--color-line),
+      0 0 40px rgb(0 0 0 / 0.45);
+  }
+
+  .pane-title {
+    @apply font-display flex items-center gap-3 text-lg leading-none tracking-[0.22em] text-foam uppercase;
+  }
+  .pane-title::after {
+    content: "";
+    height: 1px;
+    flex: 1;
+    background: repeating-linear-gradient(90deg, var(--color-line) 0 4px, transparent 4px 7px);
+  }
+
+  /* The readouts at the top of a dive. */
+  .pod {
+    @apply px-notch;
+    background: linear-gradient(rgb(19 34 60 / 0.95), rgb(11 21 38 / 0.95));
+    box-shadow: inset 0 4px 0 rgb(232 241 255 / 0.06);
+  }
+
+  /* The card a question is written on. */
+  .prompt-card {
+    @apply px-notch;
+    background: rgb(16 29 51 / 0.93);
+    box-shadow:
+      inset 0 0 0 3px rgb(77 227 255 / 0.25),
+      inset 0 0 34px rgb(5 10 20 / 0.6);
+  }
+  .prompt-text {
+    text-shadow:
+      2px 0 rgb(255 93 143 / 0.18),
+      -2px 0 rgb(77 227 255 / 0.18);
+  }
+
+  /* The title: one word, split into a pink and a cyan ghost. */
+  .glitch {
+    @apply font-display text-foam;
+    line-height: 0.9;
+    letter-spacing: 0.04em;
+    text-shadow:
+      -4px 3px var(--color-coral),
+      4px -3px rgb(77 227 255 / 0.85),
+      0 0 30px rgb(77 227 255 / 0.35);
+    animation: flicker 5s step-end infinite;
+  }
+  .glitch-sm {
+    text-shadow:
+      -2px 2px var(--color-coral),
+      2px -2px rgb(77 227 255 / 0.85),
+      0 0 18px rgb(77 227 255 / 0.35);
+  }
+
+  /* The big button: a dark plate in a cyan ring that turns pink under the pointer. */
+  .ring-button {
+    @apply font-display inline-flex cursor-pointer items-center justify-center gap-3 text-foam uppercase outline-none select-none;
+    background: var(--color-shallow);
+    letter-spacing: 0.14em;
+    box-shadow:
+      0 0 0 3px var(--color-abyss),
+      0 0 0 6px var(--color-lumen),
+      0 6px 0 6px #123048,
+      0 0 26px rgb(77 227 255 / 0.3);
+    transition:
+      transform 0.15s,
+      box-shadow 0.2s;
+  }
+  .ring-button:hover,
+  .ring-button:focus-visible {
+    box-shadow:
+      0 0 0 3px var(--color-abyss),
+      0 0 0 6px var(--color-coral),
+      0 6px 0 6px #4a1830,
+      0 0 26px rgb(255 93 143 / 0.35);
+  }
+  .ring-button:active {
+    transform: translateY(3px);
+  }
+  .ring-button:disabled,
+  .ring-button[aria-disabled="true"] {
+    pointer-events: none;
+    opacity: 0.5;
+  }
+
+  /* The small button that sits under the big one. */
+  .ghost-button {
+    @apply font-display inline-flex cursor-pointer items-center justify-center gap-2 text-drift uppercase outline-none select-none;
+    letter-spacing: 0.16em;
+    border: 1px solid var(--color-line);
+    background: rgb(11 21 38 / 0.85);
+    transition:
+      color 0.15s,
+      border-color 0.15s;
+  }
+  .ghost-button:hover,
+  .ghost-button:focus-visible,
+  .ghost-button[aria-pressed="true"] {
+    color: var(--color-foam);
+    border-color: var(--color-lumen);
+  }
+
+  /* The square buttons in the corners of the screen. */
+  .chip-button {
+    @apply inline-flex cursor-pointer items-center justify-center text-foam outline-none;
+    background: rgb(11 21 38 / 0.78);
+    box-shadow:
+      0 0 0 2px var(--color-ink),
+      0 0 0 3px rgb(27 48 80 / 0.9);
+    transition: box-shadow 0.15s;
+  }
+  .chip-button:hover,
+  .chip-button:focus-visible {
+    box-shadow:
+      0 0 0 2px var(--color-ink),
+      0 0 0 3px var(--color-lumen);
   }
 
   .glow-lumen {
@@ -230,17 +438,178 @@
     background: repeating-linear-gradient(90deg, var(--color-line) 0 6px, transparent 6px 10px);
   }
 
+  /* The tube everything is seen through: scan lines, then darkened corners. */
   .scanlines {
     pointer-events: none;
     position: fixed;
     inset: 0;
     z-index: 60;
-    background: repeating-linear-gradient(180deg, rgb(0 0 0 / 0.16) 0 1px, transparent 1px 3px);
-    mix-blend-mode: multiply;
+    opacity: 0.45;
+    background: repeating-linear-gradient(0deg, rgb(0 0 0 / 0.18) 0 1px, transparent 1px 3px);
+  }
+  .vignette {
+    pointer-events: none;
+    position: fixed;
+    inset: 0;
+    z-index: 59;
+    background: radial-gradient(at 50% 45%, transparent 55%, rgb(2 4 10 / 0.6) 100%);
+  }
+  /* The last seconds of a question: the edges of the screen glow pink. */
+  .hot-edge {
+    pointer-events: none;
+    position: fixed;
+    inset: 0;
+    z-index: 58;
+    box-shadow: inset 0 0 90px rgb(255 93 143 / 0.5);
+    animation: hot 0.6s ease-in-out infinite;
+  }
+
+  .chrome {
+    top: 12px;
+    transition: top 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  [data-hud] .chrome {
+    top: 68px;
+  }
+
+  /* The round timer of the answer dock. */
+  .sonar {
+    position: relative;
+    flex: none;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: radial-gradient(circle, rgb(11 21 38 / 0.95) 40%, rgb(16 29 51 / 0.9) 100%);
+    box-shadow:
+      0 0 0 2px var(--color-ink),
+      0 0 0 4px var(--color-line),
+      0 0 18px rgb(77 227 255 / 0.2),
+      inset 0 0 14px rgb(77 227 255 / 0.14);
+  }
+  .sonar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, transparent 0 78%, rgb(77 227 255 / 0.45) 100%);
+    animation: sweep 2.4s linear infinite;
+  }
+  .sonar::after {
+    content: "";
+    position: absolute;
+    inset: 9px;
+    border-radius: 50%;
+    border: 1px solid rgb(77 227 255 / 0.22);
+  }
+  .sonar[data-hot="true"] {
+    box-shadow:
+      0 0 0 2px var(--color-ink),
+      0 0 0 4px var(--color-coral),
+      0 0 18px rgb(255 93 143 / 0.4),
+      inset 0 0 14px rgb(255 93 143 / 0.2);
+  }
+  .sonar[data-hot="true"]::before {
+    background: conic-gradient(from 0deg, transparent 0 78%, rgb(255 93 143 / 0.6) 100%);
+  }
+
+  .fuse {
+    height: 4px;
+    overflow: hidden;
+    background: #0a1322;
+    box-shadow: 0 0 0 2px var(--color-ink);
+  }
+  .fuse > span {
+    display: block;
+    height: 100%;
+    transform-origin: 0 50%;
+    background: var(--color-lumen);
+  }
+  .fuse[data-hot="true"] > span {
+    background: var(--color-coral);
+  }
+
+  /* The wash the answer dock stands on. */
+  .dock-wash {
+    background: linear-gradient(180deg, rgb(11 21 38 / 0), rgb(5 10 20 / 0.92) 26%);
+  }
+
+  /* The scene: sky, boat and sea, moved by --waterline and darkened by --depth. */
+  .scene {
+    pointer-events: none;
+    position: fixed;
+    inset: 0;
+    z-index: -10;
+    overflow: hidden;
+    background: var(--color-abyss);
+  }
+  .scene-sky {
+    position: absolute;
+    inset-inline: 0;
+    top: calc(var(--waterline) - 100vh);
+    height: 100vh;
+    background: linear-gradient(180deg, #8fc6e6 0%, #b9dff0 45%, #dcefef 74%, #f3efdf 100%);
+    transition: top 1.6s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  .scene-sea {
+    position: absolute;
+    inset-inline: 0;
+    top: var(--waterline);
+    height: 260vh;
+    background: linear-gradient(180deg, #1c5d8a 0, #164a78 8vh, #0e3360 26vh, #0a2147 48vh, #06112a 78vh, #050a14 120vh);
+    transition: top 1.6s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  .scene-waves {
+    position: absolute;
+    inset-inline: -48px;
+    top: -6px;
+    height: 6px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='6' shape-rendering='crispEdges'%3E%3Cpath fill='%231c5d8a' d='M0 6V4h8V2h8V0h16v2h8v2h8v2z'/%3E%3C/svg%3E");
+    animation: drift 3.2s steps(12) infinite;
+  }
+  .scene-boat {
+    position: absolute;
+    left: 25%;
+    top: var(--waterline);
+    transition: top 1.6s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  .scene-dark {
+    position: absolute;
+    inset: 0;
+    background: var(--color-abyss);
+    opacity: calc(var(--depth) * 0.9);
+    transition: opacity 1.6s ease;
+  }
+  .scene-reef {
+    position: absolute;
+    inset: 0;
+    opacity: var(--reef);
+    transition: opacity 0.8s ease;
+  }
+}
+
+/* Named in inline styles only, so they live outside the theme, which drops unused keyframes. */
+@keyframes swim {
+  from {
+    transform: translateX(-12vw);
+  }
+  to {
+    transform: translateX(112vw);
+  }
+}
+@keyframes swim-back {
+  from {
+    transform: translateX(112vw) scaleX(-1);
+  }
+  to {
+    transform: translateX(-12vw) scaleX(-1);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .scene-fish {
+    display: none;
+  }
   *,
   *::before,
   *::after {
@@ -274,13 +643,14 @@
     background: #ffffff !important;
   }
   .no-print,
-  .scanlines {
+  .scanlines,
+  .vignette,
+  .scene {
     display: none !important;
   }
   .panel {
+    background: #ffffff;
     box-shadow: inset 0 0 0 1px #c9d2e0;
-    backdrop-filter: none;
-    clip-path: none;
     break-inside: avoid;
   }
   [class*="glow-"] {

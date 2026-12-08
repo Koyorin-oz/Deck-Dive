@@ -153,15 +153,15 @@ export function ReviewClient() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-2 pb-16 sm:px-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-[72px] pb-16 sm:px-6 print:pt-2">
       <header className="flex flex-wrap items-center gap-4">
         <Sprite id={review.player.avatar} size={64} className="shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className="font-display text-xl tracking-[0.2em] text-drift uppercase">
+          <p className="font-display text-lg tracking-[0.2em] text-drift uppercase">
             {t("review.subtitle", { code })}
             {finished && ` · ${finished}`}
           </p>
-          <h1 className="font-display text-5xl leading-none text-foam sm:text-6xl">{t("review.title")}</h1>
+          <h1 className="glitch glitch-sm text-5xl tracking-[0.06em] uppercase sm:text-6xl print:[animation:none] print:[text-shadow:none]">{t("review.title")}</h1>
           <p className="truncate font-display text-2xl text-lumen">
             {t("review.you", { name: review.player.name })} · {review.decks.map((deck) => deck.name).join(" · ")}
           </p>

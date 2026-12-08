@@ -86,10 +86,10 @@ export function DeckDropzone({ decks, onChange, disabled }: DeckDropzoneProps) {
           if (!disabled && !full) void addFiles([...event.dataTransfer.files]);
         }}
         className={cn(
-          "px-corners flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 bg-abyss/60 px-4 py-6 text-center transition-[box-shadow,background-color] outline-none",
-          "shadow-[inset_0_0_0_2px_var(--color-line)] hover:shadow-[inset_0_0_0_2px_var(--color-lumen)] focus-visible:shadow-[inset_0_0_0_3px_var(--color-foam)]",
-          "disabled:cursor-default disabled:opacity-60 disabled:hover:shadow-[inset_0_0_0_2px_var(--color-line)]",
-          dragging && "bg-shallow shadow-[inset_0_0_0_3px_var(--color-lumen)]",
+          "flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 border-2 border-dashed border-line bg-[rgb(11_21_38/0.78)] px-4 py-6 text-center transition-[border-color,background-color,box-shadow] outline-none",
+          "hover:border-lumen focus-visible:border-lumen",
+          "disabled:cursor-default disabled:opacity-60 disabled:hover:border-line",
+          dragging && "border-lumen bg-lumen/10 shadow-[0_0_18px_rgb(77_227_255/0.3)]",
         )}
       >
         <FileUpIcon className={cn("size-8 text-lumen", reading > 0 && "animate-blink")} />
@@ -118,7 +118,7 @@ export function DeckDropzone({ decks, onChange, disabled }: DeckDropzoneProps) {
           {decks.map((item) => (
             <li
               key={item.deck.name}
-              className="px-corners animate-sink flex items-center gap-3 bg-shallow/80 py-2 pr-2 pl-3"
+              className="animate-sink flex items-center gap-3 border border-line bg-shallow/80 py-2 pr-2 pl-3"
             >
               <PresentationIcon className="size-5 shrink-0 text-gold" />
               <div className="min-w-0 flex-1">
@@ -140,7 +140,7 @@ export function DeckDropzone({ decks, onChange, disabled }: DeckDropzoneProps) {
           ))}
         </ul>
       )}
-      <p className="text-sm leading-relaxed text-drift">{t("drop.privacy")}</p>
+      <p className="font-display text-base leading-snug text-drift">{t("drop.privacy")}</p>
     </div>
   );
 }

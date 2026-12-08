@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { CheckIcon, SparklesIcon, WifiOffIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -8,10 +8,12 @@ import { DeckDropzone, type LoadedDeck } from "@/components/create/deck-dropzone
 import { Generating } from "@/components/create/generating";
 import { PlayerFields } from "@/components/create/player-fields";
 import { Sprite } from "@/components/sea/sprite";
+import { SOURCE_EVENT } from "@/components/site/chrome";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useProfile } from "@/hooks/use-profile";
+import { useScene } from "@/hooks/use-scene";
 import { api, credentialsStore, errorKey } from "@/lib/client/api";
 import { sfx } from "@/lib/client/sound";
 import {
@@ -30,7 +32,16 @@ import { cn } from "@/lib/utils";
 type QuestionSource = "decks" | "starters";
 
 const TAB =
-  "px-corners inline-flex h-10 items-center justify-center px-4 font-display text-xl tracking-wide whitespace-nowrap outline-none transition-[background-color,color,box-shadow] duration-100 focus-visible:shadow-[inset_0_0_0_3px_var(--color-foam)]";
+  "inline-flex h-10 flex-1 cursor-pointer items-center justify-center border px-3 font-display text-xl tracking-[0.1em] whitespace-nowrap uppercase outline-none transition-[background-color,color,border-color,box-shadow] duration-150";
+
+function subscribeToHash(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+function readHash() {
+  return window.location.hash;
+}
 
 export function CreateForm() {
   const { t, locale } = useI18n();
@@ -38,7 +49,9 @@ export function CreateForm() {
   const profile = useProfile();
   const [decks, setDecks] = useState<LoadedDeck[]>([]);
   const [starters, setStarters] = useState<StarterId[]>([]);
-  const [source, setSource] = useState<QuestionSource>("decks");
+  const [chosen, setSource] = useState<QuestionSource | null>(null);
+  const hash = useSyncExternalStore(subscribeToHash, readHash, () => "");
+  const source: QuestionSource = chosen ?? (hash === "#starters" ? "starters" : "decks");
   const [questionCount, setQuestionCount] = useState<number>(DEFAULT_QUESTION_COUNT);
   const [seconds, setSeconds] = useState<number>(DEFAULT_SECONDS);
   const [config, setConfig] = useState<{ ai: boolean; provider: string | null } | null>(null);
@@ -58,6 +71,18 @@ export function CreateForm() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useScene({ waterline: "-45vh", depth: 0.1, reef: true });
+
+  // The menu can ask for the starters while this page is already open.
+  useEffect(() => {
+    const onSource = (event: Event) => {
+      const wanted = (event as CustomEvent<QuestionSource>).detail;
+      if (wanted === "decks" || wanted === "starters") setSource(wanted);
+    };
+    window.addEventListener(SOURCE_EVENT, onSource);
+    return () => window.removeEventListener(SOURCE_EVENT, onSource);
   }, []);
 
   async function submit(solo: boolean) {
@@ -96,173 +121,189 @@ export function CreateForm() {
 
   return (
     <form
-      className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-4 pb-16 sm:px-6"
+      className="mx-auto flex w-full max-w-[880px] flex-col gap-7 px-4 pt-16 pb-16 sm:px-6"
       onSubmit={(event) => {
         event.preventDefault();
         void submit(false);
       }}
     >
-      <h1 className="glow-lumen font-display text-5xl tracking-[0.12em] text-foam uppercase sm:text-6xl">
-        {t("create.title")}
-      </h1>
+      <header className="flex flex-col items-center gap-3 text-center">
+        <p className="glitch glitch-sm text-6xl">DECKDIVE</p>
+        <h1 className="glow-lumen font-display text-2xl leading-none tracking-[0.3em] text-lumen uppercase">
+          {t("create.title")}
+        </h1>
+      </header>
 
-      <section className="panel flex flex-col gap-4 p-5 sm:p-6">
-        <h2 className="font-display text-2xl tracking-[0.14em] text-lumen uppercase">{t("create.step.decks")}</h2>
-        <div role="group" aria-label={t("create.source")} className="flex flex-wrap gap-2">
-          {(["decks", "starters"] as const).map((id) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={source === id}
-              data-testid={`source-${id}`}
-              disabled={pending}
-              onClick={() => setSource(id)}
-              className={cn(
-                TAB,
-                source === id
-                  ? "bg-lumen text-abyss"
-                  : "cursor-pointer bg-abyss/70 text-drift shadow-[inset_0_0_0_2px_var(--color-line)] hover:text-foam",
-              )}
-            >
-              {t(`create.tab.${id}`)}
-            </button>
-          ))}
+      <div className="grid items-start gap-7 md:grid-cols-[340px_minmax(0,1fr)]">
+        <div className="flex flex-col gap-7">
+          <section className="panel flex flex-col gap-4 p-5">
+            <h2 className="pane-title">{t("create.step.you")}</h2>
+            <PlayerFields
+              name={profile.name}
+              avatar={profile.avatar}
+              invalid={nameMissing && profile.name.trim() === ""}
+              onName={(name) => {
+                setNameMissing(false);
+                profile.setName(name);
+              }}
+              onAvatar={profile.setAvatar}
+            />
+          </section>
+
+          <section className="panel flex flex-col gap-4 p-5">
+            <h2 className="pane-title">{t("create.step.settings")}</h2>
+            <div className="flex flex-col gap-2">
+              <Label id="question-count">{t("create.questions")}</Label>
+              <ToggleGroup
+                aria-labelledby="question-count"
+                value={[String(questionCount)]}
+                onValueChange={(value) => {
+                  if (value[0]) setQuestionCount(Number(value[0]));
+                }}
+              >
+                {QUESTION_COUNTS.map((count) => (
+                  <ToggleGroupItem key={count} value={String(count)}>
+                    {count}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label id="question-seconds">{t("create.seconds")}</Label>
+              <ToggleGroup
+                aria-labelledby="question-seconds"
+                value={[String(seconds)]}
+                onValueChange={(value) => {
+                  if (value[0]) setSeconds(Number(value[0]));
+                }}
+              >
+                {SECONDS_OPTIONS.map((option) => (
+                  <ToggleGroupItem key={option} value={String(option)}>
+                    {t("create.secondsUnit", { n: option })}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+          </section>
         </div>
 
-        {source === "starters" && (
-          <div className="flex flex-col gap-3">
-            <p className="text-sm leading-relaxed text-drift">{t("starters.hint", { max: MAX_DECKS })}</p>
-            <ul className="grid gap-3 sm:grid-cols-2">
-              {STARTERS.map((starter) => {
-                const selected = starters.includes(starter.id);
-                return (
-                  <li key={starter.id}>
-                    <button
-                      type="button"
-                      aria-pressed={selected}
-                      data-testid={`starter-${starter.id}`}
-                      disabled={pending}
-                      onClick={() =>
-                        setStarters((ids) =>
-                          selected ? ids.filter((id) => id !== starter.id) : [...ids, starter.id],
-                        )
-                      }
-                      className={cn(
-                        "px-corners flex h-full w-full cursor-pointer items-center gap-4 px-4 py-3 text-left outline-none transition-[background-color,box-shadow] duration-100 focus-visible:shadow-[inset_0_0_0_3px_var(--color-foam)]",
-                        selected
-                          ? "bg-lumen/15 shadow-[inset_0_0_0_3px_var(--color-lumen)]"
-                          : "bg-abyss/60 shadow-[inset_0_0_0_2px_var(--color-line)] hover:bg-shallow hover:shadow-[inset_0_0_0_2px_var(--color-lumen)]",
-                      )}
-                    >
-                      <Sprite id={starter.mascot} size={48} className="shrink-0" />
-                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="font-display text-2xl leading-none text-foam">{starter.name[locale]}</span>
-                        <span className="text-sm leading-snug text-drift">{starter.blurb[locale]}</span>
-                        <span className="font-display text-lg leading-none text-gold">
-                          {t("starters.count", { n: starter.count })}
-                        </span>
-                      </span>
-                      <span
-                        className={cn(
-                          "px-corners flex size-7 shrink-0 items-center justify-center",
-                          selected ? "bg-lumen text-abyss" : "shadow-[inset_0_0_0_2px_var(--color-line)]",
-                        )}
-                      >
-                        {selected && <CheckIcon className="size-4" />}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+        <div className="flex flex-col gap-7">
+          <section className="panel flex flex-col gap-4 p-5">
+            <h2 className="pane-title">{t("create.step.decks")}</h2>
+            <div role="group" aria-label={t("create.source")} className="flex gap-2">
+              {(["decks", "starters"] as const).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={source === id}
+                  data-testid={`source-${id}`}
+                  disabled={pending}
+                  onClick={() => setSource(id)}
+                  className={cn(
+                    TAB,
+                    source === id
+                      ? "border-lumen bg-lumen/12 text-lumen shadow-[0_0_12px_rgb(77_227_255/0.3)]"
+                      : "border-line bg-[rgb(11_21_38/0.85)] text-drift hover:border-lumen hover:text-foam focus-visible:border-lumen focus-visible:text-foam",
+                  )}
+                >
+                  {t(`create.tab.${id}`)}
+                </button>
+              ))}
+            </div>
 
-        {source === "decks" && <DeckDropzone decks={decks} onChange={setDecks} disabled={pending} />}
-        {source === "decks" && config && (
-          <p className="flex items-start gap-2 text-sm leading-relaxed text-drift">
-            {config.ai ? (
-              <SparklesIcon className="mt-0.5 size-4 shrink-0 text-gold" />
-            ) : (
-              <WifiOffIcon className="mt-0.5 size-4 shrink-0 text-gold" />
+            {source === "starters" && (
+              <div className="flex flex-col gap-3">
+                <p className="font-display text-lg leading-snug text-drift">{t("starters.hint", { max: MAX_DECKS })}</p>
+                <ul className="flex flex-col gap-2">
+                  {STARTERS.map((starter) => {
+                    const selected = starters.includes(starter.id);
+                    return (
+                      <li key={starter.id}>
+                        <button
+                          type="button"
+                          aria-pressed={selected}
+                          data-testid={`starter-${starter.id}`}
+                          disabled={pending}
+                          onClick={() =>
+                            setStarters((ids) =>
+                              selected ? ids.filter((id) => id !== starter.id) : [...ids, starter.id],
+                            )
+                          }
+                          className={cn(
+                            "flex w-full cursor-pointer items-center gap-3 border px-3 py-2.5 text-left outline-none transition-[background-color,border-color,box-shadow] duration-150",
+                            selected
+                              ? "border-lumen bg-lumen/10 shadow-[0_0_12px_rgb(77_227_255/0.25)]"
+                              : "border-line bg-[rgb(11_21_38/0.78)] hover:border-lumen focus-visible:border-lumen",
+                          )}
+                        >
+                          <Sprite id={starter.mascot} size={40} className="shrink-0" />
+                          <span className="flex min-w-0 flex-1 flex-col gap-1">
+                            <span className="font-display text-2xl leading-none tracking-[0.06em] text-foam uppercase">
+                              {starter.name[locale]}
+                            </span>
+                            <span className="font-display text-base leading-tight text-drift">
+                              {starter.blurb[locale]}
+                            </span>
+                          </span>
+                          <span className="shrink-0 font-display text-lg leading-none whitespace-nowrap text-gold">
+                            {t("starters.count", { n: starter.count })}
+                          </span>
+                          <span
+                            className={cn(
+                              "flex size-6 shrink-0 items-center justify-center border",
+                              selected ? "border-lumen bg-lumen text-abyss" : "border-line",
+                            )}
+                          >
+                            {selected && <CheckIcon className="size-4" />}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             )}
-            <span>
-              {config.ai ? t("create.ai.on", { provider: config.provider ?? "LLM API" }) : t("create.ai.off")}
-            </span>
-          </p>
-        )}
-      </section>
 
-      <section className="panel flex flex-col gap-5 p-5 sm:p-6">
-        <h2 className="font-display text-2xl tracking-[0.14em] text-lumen uppercase">{t("create.step.settings")}</h2>
-        <div className="grid gap-5 sm:grid-cols-2">
-          <div className="flex flex-col gap-2">
-            <Label id="question-count">{t("create.questions")}</Label>
-            <ToggleGroup
-              aria-labelledby="question-count"
-              value={[String(questionCount)]}
-              onValueChange={(value) => {
-                if (value[0]) setQuestionCount(Number(value[0]));
-              }}
+            {source === "decks" && <DeckDropzone decks={decks} onChange={setDecks} disabled={pending} />}
+            {source === "decks" && config && (
+              <p className="flex items-start gap-2 font-display text-lg leading-snug text-drift">
+                {config.ai ? (
+                  <SparklesIcon className="mt-1 size-4 shrink-0 text-gold" />
+                ) : (
+                  <WifiOffIcon className="mt-1 size-4 shrink-0 text-gold" />
+                )}
+                <span>
+                  {config.ai ? t("create.ai.on", { provider: config.provider ?? "LLM API" }) : t("create.ai.off")}
+                </span>
+              </p>
+            )}
+          </section>
+
+          <div className="flex flex-col gap-5 px-1.5">
+            <button
+              type="submit"
+              disabled={pending}
+              data-testid="create-room"
+              className="ring-button h-[60px] w-full text-2xl disabled:pointer-events-none disabled:opacity-50"
             >
-              {QUESTION_COUNTS.map((count) => (
-                <ToggleGroupItem key={count} value={String(count)}>
-                  {count}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label id="question-seconds">{t("create.seconds")}</Label>
-            <ToggleGroup
-              aria-labelledby="question-seconds"
-              value={[String(seconds)]}
-              onValueChange={(value) => {
-                if (value[0]) setSeconds(Number(value[0]));
-              }}
+              <span aria-hidden>▼</span>
+              {t("create.submit")}
+              <span aria-hidden>▼</span>
+            </button>
+            <Button
+              type="button"
+              variant="gold"
+              size="lg"
+              disabled={pending}
+              data-testid="create-solo"
+              className="w-full"
+              onClick={() => void submit(true)}
             >
-              {SECONDS_OPTIONS.map((option) => (
-                <ToggleGroupItem key={option} value={String(option)}>
-                  {t("create.secondsUnit", { n: option })}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+              {t("create.solo")}
+            </Button>
+            <p className="text-center font-display text-lg leading-snug text-drift">{t("create.modes")}</p>
           </div>
         </div>
-      </section>
-
-      <section className="panel flex flex-col gap-5 p-5 sm:p-6">
-        <h2 className="font-display text-2xl tracking-[0.14em] text-lumen uppercase">{t("create.step.you")}</h2>
-        <PlayerFields
-          name={profile.name}
-          avatar={profile.avatar}
-          invalid={nameMissing && profile.name.trim() === ""}
-          onName={(name) => {
-            setNameMissing(false);
-            profile.setName(name);
-          }}
-          onAvatar={profile.setAvatar}
-        />
-      </section>
-
-      <div className="flex flex-col gap-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Button type="submit" size="lg" disabled={pending} data-testid="create-room" className="w-full">
-            {t("create.submit")}
-          </Button>
-          <Button
-            type="button"
-            variant="gold"
-            size="lg"
-            disabled={pending}
-            data-testid="create-solo"
-            className="w-full"
-            onClick={() => void submit(true)}
-          >
-            {t("create.solo")}
-          </Button>
-        </div>
-        <p className="text-center text-sm leading-relaxed text-drift">{t("create.modes")}</p>
       </div>
 
       {pending && <Generating />}

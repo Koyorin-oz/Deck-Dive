@@ -47,3 +47,21 @@ export function useAnimatedNumber(target: number, durationMs = 900): number {
 
   return value;
 }
+
+/** Whole seconds left before `endsAt` on the server's clock; null until the first frame. Redraws once a second. */
+export function useSecondsLeft(endsAt: number | null, offset: number): number | null {
+  const [seconds, setSeconds] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (endsAt === null) return;
+    let frame = 0;
+    const loop = () => {
+      setSeconds(Math.max(0, Math.ceil((endsAt - Date.now() - offset) / 1000)));
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, [endsAt, offset]);
+
+  return endsAt === null ? null : seconds;
+}

@@ -11,7 +11,7 @@ import { Countdown } from "@/components/game/countdown";
 import { Notice } from "@/components/site/notice";
 import { Sprite } from "@/components/sea/sprite";
 import { buttonVariants } from "@/components/ui/button";
-import { useDepthVar } from "@/hooks/use-depth";
+import { useScene } from "@/hooks/use-scene";
 import { useRoom } from "@/hooks/use-room";
 import { sfx } from "@/lib/client/sound";
 import { normalizeRoomCode, ROOM_TTL_DAYS, TRENCH_DEPTH_M } from "@/lib/game/constants";
@@ -26,8 +26,23 @@ export function RoomClient() {
   const { state, credentials } = room;
 
   const me = state?.players.find((p) => p.id === state.you?.id);
-  // Square root: the first metres matter most to the eye, as they do to the light.
-  useDepthVar(me ? Math.sqrt(me.depth / TRENCH_DEPTH_M) : 0);
+  const phase = state?.phase;
+  const diving = phase === "countdown" || phase === "question" || phase === "reveal";
+  const depth = me?.depth ?? 0;
+  useScene(
+    diving
+      ? {
+          // The camera follows the diver down: the boat is out of sight a few hundred metres in.
+          // Each result is read a little lower than the question it answers.
+          waterline: `${Math.max(-45, 22 - depth / 14 - (phase === "reveal" ? 16 : 0)).toFixed(1)}vh`,
+          // Square root: the first metres matter most to the eye, as they do to the light.
+          depth: Math.sqrt(depth / TRENCH_DEPTH_M) * 0.95,
+          hud: true,
+        }
+      : phase === "lobby"
+        ? { waterline: "-45vh", depth: 0.12, reef: true, hud: state?.you != null }
+        : { waterline: "-45vh", depth: phase === "finished" ? 0.72 : 0.5 },
+  );
 
   const previous = useRef<{ phase: Phase; players: number } | null>(null);
   useEffect(() => {
@@ -98,7 +113,7 @@ export function RoomClient() {
       {room.offline && (
         <p
           role="status"
-          className="animate-blink mx-auto mb-2 bg-coral/15 px-4 py-1 font-display text-lg tracking-wide text-coral"
+          className="animate-blink fixed top-[72px] left-1/2 z-30 -translate-x-1/2 border border-coral/50 bg-abyss/90 px-4 py-1 font-display text-lg tracking-[0.14em] whitespace-nowrap text-coral uppercase"
         >
           {t("room.reconnecting")}
         </p>

@@ -1,7 +1,8 @@
 import qrcode from "qrcode-generator";
+import { cn } from "@/lib/utils";
 
 /** A QR code drawn as SVG squares, so it stays sharp when projected. */
-export function QrCode({ value, label }: { value: string; label: string }) {
+export function QrCode({ value, label, className }: { value: string; label: string; className?: string }) {
   const qr = qrcode(0, "M");
   qr.addData(value);
   qr.make();
@@ -20,7 +21,7 @@ export function QrCode({ value, label }: { value: string; label: string }) {
       role="img"
       aria-label={label}
       shapeRendering="crispEdges"
-      className="size-36 shrink-0 bg-foam fill-abyss sm:size-40"
+      className={cn("size-36 shrink-0 bg-foam fill-abyss", className)}
     >
       {rects}
     </svg>
