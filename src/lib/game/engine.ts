@@ -1,0 +1,255 @@
+import { ANSWER_GRACE_MS, COUNTDOWN_MS, REVEAL_MS } from "./constants";
+import { depthFor } from "./scoring";
+import type {
+  AvatarId,
+  DeckInfo,
+  Generator,
+  Phase,
+  PublicPlayer,
+  PublicState,
+  Question,
+  ReviewItem,
+  ReviewPayload,
+} from "./types";
+
+export interface RoomSnap {
+  code: string;
+  phase: Phase;
+  qIndex: number;
+  phaseStartedAt: number | null;
+  questionCount: number;
+  secondsPerQuestion: number;
+  decks: DeckInfo[];
+  generator: Generator;
+  nextCode: string | null;
+  finishedAt: number | null;
+  /** Database clock, in ms. Every deadline is judged against it. */
+  now: number;
+  /** The question on screen, answer included. Never sent to clients as is. */
+  question: Question | null;
+}
+
+export interface PlayerSnap {
+  id: string;
+  name: string;
+  avatar: AvatarId;
+  isHost: boolean;
+  connected: boolean;
+}
+
+export interface AnswerSnap {
+  playerId: string;
+  qIndex: number;
+  choice: number;
+  correct: boolean;
+  points: number;
+  elapsedMs: number;
+}
+
+export interface Transition {
+  phase: Phase;
+  qIndex: number;
+}
+
+/**
+ * The game has no server-side timers: whoever polls next moves the room on
+ * when a deadline has passed. Returns the step to take now, or null.
+ */
+export function nextTransition(
+  room: RoomSnap,
+  players: PlayerSnap[],
+  answers: AnswerSnap[],
+): Transition | null {
+  if (room.phaseStartedAt === null) return null;
+  const elapsed = room.now - room.phaseStartedAt;
+
+  if (room.phase === "countdown") {
+    return elapsed >= COUNTDOWN_MS ? { phase: "question", qIndex: 0 } : null;
+  }
+
+  if (room.phase === "question") {
+    const timeUp = elapsed >= room.secondsPerQuestion * 1000 + ANSWER_GRACE_MS;
+    const answered = new Set(answers.filter((a) => a.qIndex === room.qIndex).map((a) => a.playerId));
+    const connected = players.filter((p) => p.connected);
+    const everyoneIn = connected.length > 0 && connected.every((p) => answered.has(p.id));
+    return timeUp || everyoneIn ? { phase: "reveal", qIndex: room.qIndex } : null;
+  }
+
+  if (room.phase === "reveal") {
+    if (elapsed < REVEAL_MS) return null;
+    return room.qIndex + 1 < room.questionCount
+      ? { phase: "question", qIndex: room.qIndex + 1 }
+      : { phase: "finished", qIndex: room.qIndex };
+  }
+
+  return null;
+}
+
+export function phaseEndsAt(room: RoomSnap): number | null {
+  if (room.phaseStartedAt === null) return null;
+  if (room.phase === "countdown") return room.phaseStartedAt + COUNTDOWN_MS;
+  if (room.phase === "question") return room.phaseStartedAt + room.secondsPerQuestion * 1000;
+  if (room.phase === "reveal") return room.phaseStartedAt + REVEAL_MS;
+  return null;
+}
+
+/** Whether the current question's outcome may be shown. */
+function outcomeVisible(phase: Phase): boolean {
+  return phase === "reveal" || phase === "finished";
+}
+
+/**
+ * Scores as players may see them: points for the question on screen stay
+ * hidden until the reveal, so a moving score never gives the answer away.
+ */
+export function visibleScores(room: RoomSnap, answers: AnswerSnap[]): Map<string, number> {
+  const scores = new Map<string, number>();
+  const includeCurrent = outcomeVisible(room.phase);
+  for (const a of answers) {
+    if (a.qIndex > room.qIndex) continue;
+    if (a.qIndex === room.qIndex && !includeCurrent) continue;
+    scores.set(a.playerId, (scores.get(a.playerId) ?? 0) + a.points);
+  }
+  return scores;
+}
+
+export function buildPublicState(
+  room: RoomSnap,
+  players: PlayerSnap[],
+  answers: AnswerSnap[],
+  youId: string | null,
+): PublicState {
+  const scores = visibleScores(room, answers);
+  const live = room.phase === "question" || room.phase === "reveal";
+  const current = live ? answers.filter((a) => a.qIndex === room.qIndex) : [];
+  const currentByPlayer = new Map(current.map((a) => [a.playerId, a]));
+
+  const publicPlayers: PublicPlayer[] = players.map((p) => {
+    const score = scores.get(p.id) ?? 0;
+    const answer = currentByPlayer.get(p.id);
+    return {
+      id: p.id,
+      name: p.name,
+      avatar: p.avatar,
+      isHost: p.isHost,
+      connected: p.connected,
+      score,
+      depth: depthFor(score, room.questionCount),
+      answered: answer !== undefined,
+      last:
+        room.phase === "reveal"
+          ? { correct: answer?.correct ?? false, points: answer?.points ?? 0 }
+          : null,
+    };
+  });
+  // Stable sort: ties keep join order.
+  publicPlayers.sort((a, b) => b.score - a.score);
+
+  const you = youId ? players.find((p) => p.id === youId) : undefined;
+  const question = live && room.question ? room.question : null;
+
+  return {
+    now: room.now,
+    code: room.code,
+    phase: room.phase,
+    phaseStartedAt: room.phaseStartedAt,
+    phaseEndsAt: phaseEndsAt(room),
+    qIndex: room.qIndex,
+    questionCount: room.questionCount,
+    secondsPerQuestion: room.secondsPerQuestion,
+    decks: room.decks,
+    generator: room.generator,
+    players: publicPlayers,
+    you: you
+      ? { id: you.id, isHost: you.isHost, choice: currentByPlayer.get(you.id)?.choice ?? null }
+      : null,
+    question: question
+      ? {
+          index: room.qIndex,
+          type: question.type,
+          prompt: question.prompt,
+          options: question.options,
+        }
+      : null,
+    reveal:
+      room.phase === "reveal" && question
+        ? {
+            answer: question.answer,
+            explanation: question.explanation,
+            source: question.source,
+            counts: question.options.map((_, i) => current.filter((a) => a.choice === i).length),
+          }
+        : null,
+    nextCode: room.nextCode,
+  };
+}
+
+/** Final ranking: score first, join order on ties. */
+export function ranking(players: PlayerSnap[], answers: AnswerSnap[]): { player: PlayerSnap; score: number }[] {
+  const totals = new Map<string, number>();
+  for (const a of answers) totals.set(a.playerId, (totals.get(a.playerId) ?? 0) + a.points);
+  return players
+    .map((player) => ({ player, score: totals.get(player.id) ?? 0 }))
+    .sort((a, b) => b.score - a.score);
+}
+
+export function buildReview(
+  room: RoomSnap,
+  questions: Question[],
+  players: PlayerSnap[],
+  answers: AnswerSnap[],
+  playerId: string,
+): ReviewPayload | null {
+  const player = players.find((p) => p.id === playerId);
+  if (!player) return null;
+
+  const ranked = ranking(players, answers);
+  const position = ranked.findIndex((r) => r.player.id === playerId);
+  const score = ranked[position]?.score ?? 0;
+  const mine = new Map(answers.filter((a) => a.playerId === playerId).map((a) => [a.qIndex, a]));
+  const top = ranked[0];
+
+  const items: ReviewItem[] = questions.map((q, index) => {
+    const all = answers.filter((a) => a.qIndex === index);
+    const answer = mine.get(index);
+    return {
+      index,
+      type: q.type,
+      prompt: q.prompt,
+      options: q.options,
+      answer: q.answer,
+      explanation: q.explanation,
+      source: q.source,
+      choice: answer?.choice ?? null,
+      correct: answer?.correct ?? false,
+      points: answer?.points ?? 0,
+      elapsedMs: answer?.elapsedMs ?? null,
+      successRate: players.length > 0 ? all.filter((a) => a.correct).length / players.length : 0,
+      counts: q.options.map((_, i) => all.filter((a) => a.choice === i).length),
+    };
+  });
+
+  return {
+    code: room.code,
+    decks: room.decks,
+    generator: room.generator,
+    questionCount: room.questionCount,
+    secondsPerQuestion: room.secondsPerQuestion,
+    finishedAt: room.finishedAt,
+    player: { id: player.id, name: player.name, avatar: player.avatar, isHost: player.isHost },
+    rank: position + 1,
+    playerCount: players.length,
+    score,
+    depth: depthFor(score, room.questionCount),
+    correctCount: items.filter((i) => i.correct).length,
+    winner: top
+      ? {
+          name: top.player.name,
+          avatar: top.player.avatar,
+          score: top.score,
+          depth: depthFor(top.score, room.questionCount),
+        }
+      : null,
+    items,
+  };
+}
