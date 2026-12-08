@@ -31,10 +31,6 @@ export function newQuestionId(random: () => number = Math.random): string {
   return `q${Math.floor(random() * 0xffffffff).toString(16).padStart(8, "0")}`;
 }
 
-/**
- * Turns generator output, which may be malformed, into a playable question,
- * or null when it cannot be one. Nothing unchecked reaches a room.
- */
 function shapeSource(source: RawQuestion["source"]): QuestionSource | null {
   if (!source) return null;
   return {
@@ -50,10 +46,14 @@ function shapeAccepted(raw: unknown, prompt: string): string[] | null {
   const accept: string[] = [];
   const seen = new Set<string>();
   for (const item of raw) {
-    const answer = text(item, 200);
+    // Models annotate answers: "ReLU (Rectified Linear Unit)", "overfitting (in English)". Nobody types the note.
+    const answer = text(item, 200).replace(/([\p{L}\p{N}])\s+\([^()]*\)$/u, "$1");
     const key = normalizeAnswer(answer);
     if (key === "" || seen.has(key)) continue;
-    const typable = answer.length <= MAX_TYPED_CHARS && answer.split(" ").length <= MAX_TYPED_WORDS;
+    // A formula cannot be typed the same way twice. "O(n + m)" is a notation, "VP / (VP + FN)" a formula.
+    const outside = answer.replace(/\([^()]*\)/g, "");
+    const formula = accept.length === 0 && (answer.includes("=") || (outside !== answer && /[+*/×÷]/.test(outside)));
+    const typable = !formula && answer.length <= MAX_TYPED_CHARS && answer.split(" ").length <= MAX_TYPED_WORDS;
     // The first answer is the correction: if it is a sentence, this is not a typed question.
     if (!typable) {
       if (accept.length === 0) return null;

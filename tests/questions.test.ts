@@ -90,6 +90,30 @@ describe("shapeQuestion", () => {
     expect(q).toMatchObject({ type: "open", options: [], answer: -1, accept: ["DNS", "Domain Name System"] });
   });
 
+  it("drops the note a model adds after an accepted answer", () => {
+    const q = shapeQuestion({
+      type: "open",
+      prompt: "Quel terme désigne un modèle qui mémorise ses données d'entraînement ?",
+      answers: ["Surapprentissage (overfitting)", "overfitting", "Surapprentissage (en anglais)", "f(x)"],
+    });
+    expect(q?.accept).toEqual(["Surapprentissage", "overfitting", "f(x)"]);
+  });
+
+  it("does not ask for a formula to be typed", () => {
+    const q = shapeQuestion({
+      type: "open",
+      prompt: "Quelle formule donne le rappel ?",
+      answers: ["VP / (VP + FN)", "TP/(TP+FN)"],
+    });
+    expect(q).toBeNull();
+    const notation = shapeQuestion({
+      type: "open",
+      prompt: "What is the time complexity of a breadth-first search?",
+      answers: ["O(V + E)", "O(n + m)"],
+    });
+    expect(notation?.accept).toEqual(["O(V + E)", "O(n + m)"]);
+  });
+
   it("rejects a typed question that cannot be fairly typed", () => {
     const ask = (answers: unknown, prompt = "Which protocol resolves names?") =>
       shapeQuestion({ type: "open", prompt, answers });

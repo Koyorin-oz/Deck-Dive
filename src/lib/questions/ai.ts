@@ -91,14 +91,16 @@ function splitBatches(chunks: SlideChunk[], batches: number): SlideChunk[][] {
 const SYSTEM_PROMPT = `You write competitive revision quizzes from a student's lecture slides. Players race to answer, and most answers are typed, not picked.
 
 Rules:
-- Write every question, option and explanation in the language the slides are written in.
+- Write each question, its options and its explanation in the language of the slide it comes from. Slides in two languages give questions in two languages.
 - Test what an exam would test: definitions, mechanisms, cause and effect, comparisons, formulas, key figures, applications. Each question must be answerable from the slides alone.
-- Never ask about the slides themselves (slide numbers, layout, "according to slide 3", the author, the course title).
+- Never ask about the slides themselves (slide numbers, layout, the author, the course title), and never mention the slides, the course or the lecture in a question: no "according to the slides", no "mentioned in the course".
 - About 7 questions in 10 have "type":"open": the player types the answer.
   - The answer is short: a term, a name, an acronym, a number or a year, 1 to 4 words. Never a sentence.
-  - Exactly one answer is reasonable. Ask "Which algorithm...", "What is the name of...", "How many...", not "Explain..." or "Why...".
+  - Exactly one answer is reasonable. Ask "Which algorithm...", "What is the name of...", "How many...", not "Explain...", "Why..." or "Give an example of...". The answer is never a formula.
   - The question never contains its own answer.
-  - "answers" lists the expected answer first, written the way it should be spelled, then every other form a grader should accept: synonyms, the abbreviation or the expanded form, singular and plural, and its translation (in English when the slides are not in English, in French when they are). 2 to 6 entries. Spelling mistakes, accents and capitals are handled by the game: do not list them.
+  - "answers" lists the expected answer first, written the way it should be spelled, then every other form a grader should accept: synonyms, the abbreviation or the expanded form, singular and plural. 2 to 6 entries. Spelling mistakes, accents and capitals are handled by the game: do not list them.
+  - Players answer in French or in English, whatever the language of the course. Unless the answer is a number, a proper name or an acronym, "answers" always holds its translation: the English term when the slide is not in English, the French term when it is ("memory" also lists "mémoire", "surapprentissage" also lists "overfitting").
+  - Every entry means exactly the same thing as the first one: a neighbouring concept is a wrong answer, so leave it out when in doubt. An entry is the bare answer, with no note or bracket after it.
 - About 3 questions in 10 have "type":"mcq", kept for the hardest questions: those whose answer is a sentence, a comparison or a piece of reasoning that cannot be typed in a few words. Exactly 4 options, exactly one correct. Distractors are plausible, similar in length and style to the right answer, and clearly wrong for someone who knows the course. Never use "all of the above" or "none of the above". "answer" is the zero-based index of the correct option.
 - Never write true/false questions.
 - "explanation" is the correction a student who got it wrong needs: one or two sentences saying why the right answer is right.
