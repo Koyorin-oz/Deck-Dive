@@ -36,6 +36,9 @@ const typedQuestion: Question = {
 function room(overrides: Partial<RoomSnap> = {}): RoomSnap {
   return {
     code: "ABCDE",
+    mode: "classic",
+    isPublic: false,
+    party: null,
     phase: "question",
     qIndex: 0,
     phaseStartedAt: 1_000_000,

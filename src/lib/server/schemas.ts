@@ -2,11 +2,14 @@ import "server-only";
 import { z } from "zod";
 import {
   AVATARS,
+  DEFAULT_PARTY_LIVES,
   MAX_ANSWER_CHARS,
+  MAX_CHAT_CHARS,
   MAX_DECKS,
   MAX_NAME_LENGTH,
   MAX_SLIDES_PER_DECK,
   MAX_SLIDE_CHARS,
+  PARTY_LIVES,
   QUESTION_COUNTS,
   SECONDS_OPTIONS,
 } from "@/lib/game/constants";
@@ -56,7 +59,14 @@ export const createSchema = z.object({
   /** Built-in packs to play, instead of decks. */
   starters: z.array(z.enum(STARTER_IDS)).min(1).max(MAX_DECKS).optional(),
   decks: z.array(deckSchema).max(MAX_DECKS).optional(),
+  mode: z.enum(["classic", "party"]).default("classic"),
+  /** Party only: lives each diver starts with. */
+  lives: oneOf(PARTY_LIVES).default(DEFAULT_PARTY_LIVES),
+  /** Lists the room among the public ones while it waits for divers. */
+  isPublic: z.boolean().default(false),
 });
 
 /** One typed answer: a single line, with nothing invisible in it. */
 export const typedAnswer = line(MAX_ANSWER_CHARS);
+
+export const chatLine = line(MAX_CHAT_CHARS);

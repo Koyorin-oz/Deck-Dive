@@ -1,5 +1,5 @@
-import { MAX_CREATE_BODY_BYTES, MAX_TOTAL_CHARS } from "@/lib/game/constants";
-import { pickQuestions } from "@/lib/game/pick";
+import { MAX_CREATE_BODY_BYTES, MAX_TOTAL_CHARS, QUESTION_COUNTS } from "@/lib/game/constants";
+import { pickQuestions, shuffle } from "@/lib/game/pick";
 import type { DeckInfo, Generator, Question } from "@/lib/game/types";
 import { aiConfig } from "@/lib/questions/ai";
 import { generatePool, MIN_QUESTIONS } from "@/lib/questions/generate";
@@ -24,6 +24,9 @@ export async function POST(request: Request) {
     const body = createSchema.safeParse(json);
     if (!body.success) return fail("bad_request", 400);
     const input = body.data;
+    const party = input.mode === "party";
+    // A party has no set length: it gets the largest pool a dive can have.
+    const wanted = party ? QUESTION_COUNTS[QUESTION_COUNTS.length - 1] : input.questionCount;
 
     const key = clientKey(request);
     if (!(await allow(limits.createRoom(key)))) return fail("rate_limited", 429);
@@ -49,12 +52,12 @@ export async function POST(request: Request) {
 
       // Over the model budget is not an error: the room falls back to offline questions.
       const allowAi = aiConfig() !== null && (await allow(limits.aiGeneration(key)));
-      ({ pool, generator } = await generatePool(texts, input.questionCount, allowAi));
+      ({ pool, generator } = await generatePool(texts, wanted, allowAi));
       if (pool.length < MIN_QUESTIONS) return fail("not_enough_text", 422);
       decks = texts.map((deck) => ({ name: deck.name, slides: deck.slides.length }));
     }
 
-    const questions = pickQuestions(pool, input.questionCount);
+    const questions = party ? shuffle(pool) : pickQuestions(pool, input.questionCount);
     const credentials = await createRoom({
       decks,
       questions,
@@ -62,6 +65,9 @@ export async function POST(request: Request) {
       generator,
       secondsPerQuestion: input.secondsPerQuestion,
       host: input.host,
+      mode: input.mode,
+      lives: input.lives,
+      isPublic: input.isPublic,
     });
     return ok({ ...credentials, generator, questionCount: questions.length });
   });

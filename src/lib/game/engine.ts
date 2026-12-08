@@ -1,11 +1,15 @@
-import { ANSWER_GRACE_MS, COUNTDOWN_MS, REVEAL_MS } from "./constants";
+import { ANSWER_GRACE_MS, COUNTDOWN_MS, PARTY_HOT_MS, POP_MS, REVEAL_MS } from "./constants";
 import { hintFor } from "./match";
+import { afloat, beginParty, partyRanking, popLantern, relight, type PartyState } from "./party";
 import { depthFor } from "./scoring";
 import type {
   AvatarId,
+  ChatMessage,
   DeckInfo,
+  GameMode,
   Generator,
   Phase,
+  PublicParty,
   PublicPlayer,
   PublicState,
   Question,
@@ -15,6 +19,10 @@ import type {
 
 export interface RoomSnap {
   code: string;
+  mode: GameMode;
+  isPublic: boolean;
+  /** The lantern, the lives and the fuse of a party. Null in a classic dive. */
+  party: PartyState | null;
   phase: Phase;
   qIndex: number;
   phaseStartedAt: number | null;
@@ -56,6 +64,8 @@ export interface AnswerSnap {
 export interface Transition {
   phase: Phase;
   qIndex: number;
+  /** Party only: the state of the lantern after the step. */
+  party?: PartyState;
 }
 
 /**
@@ -66,9 +76,11 @@ export function nextTransition(
   room: RoomSnap,
   players: PlayerSnap[],
   answers: AnswerSnap[],
+  random: () => number = Math.random,
 ): Transition | null {
   if (room.phaseStartedAt === null) return null;
   const elapsed = room.now - room.phaseStartedAt;
+  if (room.mode === "party" && room.party) return partyTransition(room, room.party, players, elapsed, random);
 
   if (room.phase === "countdown") {
     return elapsed >= COUNTDOWN_MS ? { phase: "question", qIndex: 0 } : null;
@@ -94,9 +106,52 @@ export function nextTransition(
   return null;
 }
 
+/**
+ * A party has no clock on the question: the lantern goes out on its hidden
+ * fuse, or at once when its holder has left the room. A right answer moves
+ * it on from the store, not from here.
+ */
+function partyTransition(
+  room: RoomSnap,
+  party: PartyState,
+  players: PlayerSnap[],
+  elapsed: number,
+  random: () => number,
+): Transition | null {
+  if (room.phase === "countdown") {
+    if (elapsed < COUNTDOWN_MS) return null;
+    const present = players.filter((p) => p.connected);
+    const candidates = present.length > 0 ? present : players;
+    const first = candidates[Math.floor(random() * candidates.length)];
+    return {
+      phase: "question",
+      qIndex: 0,
+      party: beginParty(party, players.map((p) => p.id), first?.id ?? null, room.secondsPerQuestion, room.now, random),
+    };
+  }
+
+  if (room.phase === "question") {
+    const holder = players.find((p) => p.id === party.holderId);
+    const burnt = party.fuseEndsAt !== null && room.now >= party.fuseEndsAt;
+    if (!burnt && holder?.connected) return null;
+    return { phase: "reveal", qIndex: room.qIndex, party: popLantern(party) };
+  }
+
+  if (room.phase === "reveal") {
+    if (elapsed < POP_MS) return null;
+    const next = relight(party, room.secondsPerQuestion, room.now, random);
+    return next
+      ? { phase: "question", qIndex: room.qIndex + 1, party: next }
+      : { phase: "finished", qIndex: room.qIndex };
+  }
+
+  return null;
+}
+
 export function phaseEndsAt(room: RoomSnap): number | null {
   if (room.phaseStartedAt === null) return null;
   if (room.phase === "countdown") return room.phaseStartedAt + COUNTDOWN_MS;
+  if (room.mode === "party") return room.phase === "reveal" ? room.phaseStartedAt + POP_MS : null;
   if (room.phase === "question") return room.phaseStartedAt + room.secondsPerQuestion * 1000;
   if (room.phase === "reveal") return room.phaseStartedAt + REVEAL_MS;
   return null;
@@ -127,7 +182,10 @@ export function buildPublicState(
   players: PlayerSnap[],
   answers: AnswerSnap[],
   youId: string | null,
+  chat: ChatMessage[] = [],
 ): PublicState {
+  const party = room.mode === "party" ? room.party : null;
+  const started = party !== null && party.order.length > 0;
   const scores = visibleScores(room, answers);
   const live = room.phase === "question" || room.phase === "reveal";
   // Once the timer is out, the last try stands, even if tries were left.
@@ -148,16 +206,34 @@ export function buildPublicState(
       isHost: p.isHost,
       connected: p.connected,
       score,
-      depth: depthFor(score, room.questionCount),
-      answered: answer?.final ?? false,
+      depth: party ? 0 : depthFor(score, room.questionCount),
+      lives: party ? (started ? (party.lives[p.id] ?? 0) : party.startLives) : null,
+      out: started && (party.lives[p.id] ?? 0) === 0,
+      answered: party ? false : (answer?.final ?? false),
       last:
-        room.phase === "reveal"
+        room.phase === "reveal" && !party
           ? { correct: (answer?.final && answer.correct) ?? false, points: answer?.points ?? 0 }
           : null,
     };
   });
-  // Stable sort: ties keep join order.
-  publicPlayers.sort((a, b) => b.score - a.score);
+  // Stable sort: ties keep join order. A party keeps everyone in their seat.
+  if (!party) publicPlayers.sort((a, b) => b.score - a.score);
+  const finalOrder = party && room.phase === "finished" ? partyRanking(party, players.map((p) => p.id)) : [];
+  const publicParty: PublicParty | null = party
+    ? {
+        lives: party.startLives,
+        holderId: live ? party.holderId : null,
+        hot: room.phase === "question" && party.fuseEndsAt !== null && party.fuseEndsAt - room.now <= PARTY_HOT_MS,
+        draft: room.phase === "question" ? party.draft : "",
+        alive: started ? afloat(party).length : players.length,
+        popped:
+          room.phase === "reveal" && party.popped
+            ? { id: party.popped, out: (party.lives[party.popped] ?? 0) === 0 }
+            : null,
+        winnerId: finalOrder[0] ?? null,
+        ranking: finalOrder,
+      }
+    : null;
 
   const you = youId ? players.find((p) => p.id === youId) : undefined;
   const question = live && room.question ? room.question : null;
@@ -173,6 +249,8 @@ export function buildPublicState(
   return {
     now: room.now,
     code: room.code,
+    mode: room.mode,
+    isPublic: room.isPublic,
     phase: room.phase,
     phaseStartedAt: room.phaseStartedAt,
     phaseEndsAt: phaseEndsAt(room),
@@ -218,6 +296,8 @@ export function buildPublicState(
             misses,
           }
         : null,
+    party: publicParty,
+    chat: you ? chat : [],
     nextCode: room.nextCode,
   };
 }
@@ -240,6 +320,7 @@ export function buildReview(
 ): ReviewPayload | null {
   const player = players.find((p) => p.id === playerId);
   if (!player) return null;
+  if (room.mode === "party" && room.party) return buildPartyReview(room, room.party, questions, players, answers, player);
 
   const ranked = ranking(players, answers);
   const position = ranked.findIndex((r) => r.player.id === playerId);
@@ -266,11 +347,13 @@ export function buildReview(
       elapsedMs: answer?.elapsedMs ?? null,
       successRate: players.length > 0 ? all.filter((a) => a.correct).length / players.length : 0,
       counts: q.options.map((_, i) => all.filter((a) => a.choice === i).length),
+      askedTo: null,
     };
   });
 
   return {
     code: room.code,
+    mode: room.mode,
     decks: room.decks,
     generator: room.generator,
     questionCount: room.questionCount,
@@ -290,6 +373,67 @@ export function buildReview(
           depth: depthFor(top.score, room.questionCount),
         }
       : null,
+    items,
+  };
+}
+
+/**
+ * The sheet of a party lists every question the lantern stopped on, with what
+ * its holder answered: the ones put to someone else are worth revising too.
+ */
+function buildPartyReview(
+  room: RoomSnap,
+  party: PartyState,
+  questions: Question[],
+  players: PlayerSnap[],
+  answers: AnswerSnap[],
+  player: PlayerSnap,
+): ReviewPayload {
+  const order = partyRanking(party, players.map((p) => p.id));
+  const rights = (id: string) => answers.filter((a) => a.playerId === id && a.correct).length;
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const top = byId.get(order[0] ?? "");
+
+  const items: ReviewItem[] = questions.length === 0 ? [] : party.turns.slice(0, room.qIndex + 1).map((holderId, index) => {
+    const q = questions[index % questions.length];
+    const answer = answers.find((a) => a.qIndex === index && a.playerId === holderId);
+    const correct = answer?.correct ?? false;
+    return {
+      index,
+      type: q.type,
+      prompt: q.prompt,
+      options: q.options,
+      answer: q.answer,
+      accept: q.accept ?? [],
+      explanation: q.explanation,
+      source: q.source,
+      choice: answer?.choice ?? null,
+      text: answer?.text ?? null,
+      correct,
+      points: 0,
+      elapsedMs: answer?.elapsedMs ?? null,
+      successRate: correct ? 1 : 0,
+      counts: q.options.map((_, i) => (answer?.choice === i ? 1 : 0)),
+      askedTo: holderId === player.id ? null : (byId.get(holderId)?.name ?? "?"),
+    };
+  });
+
+  const score = rights(player.id);
+  return {
+    code: room.code,
+    mode: room.mode,
+    decks: room.decks,
+    generator: room.generator,
+    questionCount: items.length,
+    secondsPerQuestion: room.secondsPerQuestion,
+    finishedAt: room.finishedAt,
+    player: { id: player.id, name: player.name, avatar: player.avatar, isHost: player.isHost },
+    rank: order.indexOf(player.id) + 1,
+    playerCount: players.length,
+    score,
+    depth: 0,
+    correctCount: score,
+    winner: top ? { name: top.name, avatar: top.avatar, score: rights(top.id), depth: 0 } : null,
     items,
   };
 }

@@ -2,9 +2,14 @@ import "server-only";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import {
   ANSWER_GRACE_MS,
+  CHAT_HISTORY,
   CONNECTED_WINDOW_S,
+  DEFAULT_PARTY_LIVES,
   MAX_ATTEMPTS,
+  MAX_PARTY_PLAYERS,
   MAX_PLAYERS,
+  MAX_PUBLIC_ROOMS,
+  MIN_PARTY_PLAYERS,
   normalizeRoomCode,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
@@ -19,13 +24,17 @@ import {
   type RoomSnap,
 } from "@/lib/game/engine";
 import { judge } from "@/lib/game/match";
-import { pickQuestions } from "@/lib/game/pick";
+import { burnFuse, newParty, passLantern, type PartyState } from "@/lib/game/party";
+import { pickQuestions, shuffle } from "@/lib/game/pick";
 import { pointsFor } from "@/lib/game/scoring";
 import type {
   AvatarId,
+  ChatMessage,
   DeckInfo,
+  GameMode,
   Generator,
   Phase,
+  PublicRoom,
   PublicState,
   Question,
   ReviewPayload,
@@ -44,7 +53,10 @@ export class GameError extends Error {
       | "room_full"
       | "not_finished"
       | "too_late"
-      | "bad_choice",
+      | "bad_choice"
+      | "need_players"
+      | "not_your_turn"
+      | "slow_down",
     public readonly status: number,
   ) {
     super(code);
@@ -53,6 +65,9 @@ export class GameError extends Error {
 
 interface RoomRow {
   code: string;
+  mode: GameMode;
+  is_public: boolean;
+  party: PartyState | null;
   phase: Phase;
   q_index: number;
   phase_started_ms: number | null;
@@ -113,11 +128,13 @@ export const normalizeCode = normalizeRoomCode;
 async function loadSnapshot(code: string): Promise<Snapshot | null> {
   const [rooms, players, answers] = await Promise.all([
     sql<RoomRow>(
-      `select code, phase, q_index, question_count, seconds_per_question, decks, generator, next_code,
+      `select code, mode, is_public, party, phase, q_index, question_count, seconds_per_question, decks, generator, next_code,
               (extract(epoch from phase_started_at) * 1000)::float8 as phase_started_ms,
               (extract(epoch from finished_at) * 1000)::float8 as finished_ms,
               (extract(epoch from now()) * 1000)::float8 as now_ms,
-              case when q_index >= 0 then questions -> q_index else null end as question
+              case when q_index >= 0
+                   then questions -> (q_index % greatest(jsonb_array_length(questions), 1))
+                   else null end as question
          from rooms where code = $1`,
       [code],
     ),
@@ -138,6 +155,9 @@ async function loadSnapshot(code: string): Promise<Snapshot | null> {
   return {
     room: {
       code: row.code,
+      mode: row.mode,
+      isPublic: row.is_public,
+      party: row.party,
       phase: row.phase,
       qIndex: row.q_index,
       phaseStartedAt: row.phase_started_ms === null ? null : Number(row.phase_started_ms),
@@ -184,9 +204,10 @@ async function loadAndTick(code: string): Promise<Snapshot | null> {
     await sql(
       `update rooms
           set phase = $2, q_index = $3, phase_started_at = now(),
+              party = coalesce($6::jsonb, party),
               finished_at = case when $2 = 'finished' then now() else finished_at end
         where code = $1 and phase = $4 and q_index = $5`,
-      [code, step.phase, step.qIndex, snap.room.phase, snap.room.qIndex],
+      [code, step.phase, step.qIndex, snap.room.phase, snap.room.qIndex, step.party ? JSON.stringify(step.party) : null],
     );
   }
   return loadSnapshot(code);
@@ -223,15 +244,31 @@ export interface NewRoom {
   generator: Generator;
   secondsPerQuestion: number;
   host: { name: string; avatar: AvatarId };
+  mode?: GameMode;
+  /** Party only: lives each diver starts with. */
+  lives?: number;
+  isPublic?: boolean;
+}
+
+/** A line the room writes in its own chat. */
+async function announce(code: string, kind: "open" | "join", playerId: string, name: string): Promise<void> {
+  await sql(`insert into messages (room_code, player_id, kind, name) values ($1, $2, $3, $4)`, [
+    code,
+    playerId,
+    kind,
+    name,
+  ]);
 }
 
 export async function createRoom(input: NewRoom): Promise<RoomCredentials> {
   await sql(`delete from rooms where created_at < now() - ($1::float8 * interval '1 day')`, [ROOM_TTL_DAYS]);
+  const mode = input.mode ?? "classic";
   for (let attempt = 0; attempt < 8; attempt++) {
     const code = newRoomCode();
     const inserted = await sql<{ code: string }>(
-      `insert into rooms (code, question_count, seconds_per_question, decks, questions, pool, generator)
-       values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7)
+      `insert into rooms (code, question_count, seconds_per_question, decks, questions, pool, generator,
+                          mode, is_public, party)
+       values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb)
        on conflict (code) do nothing returning code`,
       [
         code,
@@ -241,9 +278,16 @@ export async function createRoom(input: NewRoom): Promise<RoomCredentials> {
         JSON.stringify(input.questions),
         JSON.stringify(input.pool),
         input.generator,
+        mode,
+        input.isPublic ?? false,
+        mode === "party" ? JSON.stringify(newParty(input.lives ?? DEFAULT_PARTY_LIVES)) : null,
       ],
     );
-    if (inserted.length > 0) return insertPlayer(code, input.host.name, input.host.avatar, true);
+    if (inserted.length > 0) {
+      const credentials = await insertPlayer(code, input.host.name, input.host.avatar, true);
+      await announce(code, "open", credentials.playerId, input.host.name);
+      return credentials;
+    }
   }
   throw new Error("could not allocate a room code");
 }
@@ -257,21 +301,115 @@ export async function getState(code: string, token: string | null): Promise<Publ
       [playerId],
     );
   }
-  const snap = await loadAndTick(code);
+  const [snap, chat] = await Promise.all([loadAndTick(code), playerId ? loadChat(code) : []]);
   if (!snap) return null;
-  return buildPublicState(snap.room, snap.players, snap.answers, playerId);
+  return buildPublicState(snap.room, snap.players, snap.answers, playerId, chat);
+}
+
+async function loadChat(code: string): Promise<ChatMessage[]> {
+  const rows = await sql<{
+    id: number;
+    player_id: string | null;
+    kind: ChatMessage["kind"];
+    name: string;
+    text: string;
+    at_ms: number;
+  }>(
+    `select id::int as id, player_id, kind, name, text,
+            (extract(epoch from created_at) * 1000)::float8 as at_ms
+       from messages where room_code = $1 order by id desc limit $2`,
+    [code, CHAT_HISTORY],
+  );
+  return rows
+    .map((row) => ({
+      id: Number(row.id),
+      kind: row.kind,
+      playerId: row.player_id,
+      name: row.name,
+      text: row.text,
+      at: Number(row.at_ms),
+    }))
+    .reverse();
+}
+
+/** Says a line in the room's chat. Only someone with a seat may talk. */
+export async function postChat(code: string, token: string | null, text: string): Promise<PublicState> {
+  const playerId = await findPlayerId(code, token);
+  if (!playerId) throw new GameError("not_player", 401);
+  // Limited per seat, not per address: a whole class often shares one address.
+  const recent = await sql<{ n: number }>(
+    `select count(*)::int as n from messages
+      where player_id = $1 and kind = 'chat' and created_at > now() - interval '10 seconds'`,
+    [playerId],
+  );
+  if ((recent[0]?.n ?? 0) >= 6) throw new GameError("slow_down", 429);
+  await sql(
+    `insert into messages (room_code, player_id, kind, name, text)
+     select $1, id, 'chat', name, $3 from players where id = $2`,
+    [code, playerId, text],
+  );
+  const state = await getState(code, token);
+  if (!state) throw new GameError("not_found", 404);
+  return state;
+}
+
+/** Shows the room what the lantern's holder is typing. Anyone else's draft is dropped. */
+export async function setDraft(code: string, token: string | null, qIndex: number, text: string): Promise<void> {
+  const playerId = await findPlayerId(code, token);
+  if (!playerId) throw new GameError("not_player", 401);
+  await sql(
+    `update rooms set party = jsonb_set(party, '{draft}', to_jsonb($4::text))
+      where code = $1 and mode = 'party' and phase = 'question' and q_index = $2
+        and party ->> 'holderId' = $3`,
+    [code, qIndex, playerId, text],
+  );
+}
+
+/** Public rooms still waiting for divers, with someone in them right now. */
+export async function listPublicRooms(): Promise<PublicRoom[]> {
+  const rows = await sql<{
+    code: string;
+    mode: GameMode;
+    decks: DeckInfo[];
+    name: string;
+    avatar: AvatarId;
+    players: number;
+  }>(
+    `select r.code, r.mode, r.decks, h.name, h.avatar,
+            (select count(*)::int from players p where p.room_code = r.code) as players
+       from rooms r
+       join players h on h.room_code = r.code and h.is_host
+      where r.is_public and r.phase = 'lobby'
+        and exists (
+          select 1 from players a
+           where a.room_code = r.code and a.last_seen_at > now() - ($1::float8 * interval '1 second'))
+      order by r.created_at desc
+      limit $2`,
+    [CONNECTED_WINDOW_S * 2, MAX_PUBLIC_ROOMS],
+  );
+  return rows.map((row) => ({
+    code: row.code,
+    mode: row.mode,
+    host: { name: row.name, avatar: row.avatar },
+    players: Number(row.players),
+    max: row.mode === "party" ? MAX_PARTY_PLAYERS : MAX_PLAYERS,
+    decks: row.decks.map((deck) => deck.name),
+  }));
 }
 
 export async function joinRoom(code: string, rawName: string, avatar: AvatarId): Promise<RoomCredentials> {
   const snap = await loadSnapshot(code);
   if (!snap) throw new GameError("not_found", 404);
   if (snap.room.phase !== "lobby") throw new GameError("already_started", 409);
-  if (snap.players.length >= MAX_PLAYERS) throw new GameError("room_full", 409);
+  const seats = snap.room.mode === "party" ? MAX_PARTY_PLAYERS : MAX_PLAYERS;
+  if (snap.players.length >= seats) throw new GameError("room_full", 409);
 
   const taken = new Set(snap.players.map((p) => p.name.toLowerCase()));
   let name = rawName;
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${rawName} ${n}`;
-  return insertPlayer(code, name, avatar, false);
+  const credentials = await insertPlayer(code, name, avatar, false);
+  await announce(code, "join", credentials.playerId, name);
+  return credentials;
 }
 
 export async function startGame(code: string, token: string | null): Promise<PublicState> {
@@ -279,6 +417,16 @@ export async function startGame(code: string, token: string | null): Promise<Pub
   if (!playerId) throw new GameError("not_player", 401);
   const host = await sql<{ is_host: boolean }>(`select is_host from players where id = $1`, [playerId]);
   if (!host[0]?.is_host) throw new GameError("not_host", 403);
+
+  // A lantern needs someone to be passed to.
+  const seated = await sql<{ mode: GameMode; players: number }>(
+    `select r.mode, (select count(*)::int from players p where p.room_code = r.code) as players
+       from rooms r where r.code = $1`,
+    [code],
+  );
+  if (seated[0]?.mode === "party" && Number(seated[0].players) < MIN_PARTY_PLAYERS) {
+    throw new GameError("need_players", 409);
+  }
 
   const started = await sql<{ code: string }>(
     `update rooms set phase = 'countdown', phase_started_at = now()
@@ -318,6 +466,12 @@ export async function submitAnswer(
   const question = room.question;
   if (room.phase !== "question" || room.qIndex !== qIndex || !question || room.phaseStartedAt === null) {
     throw new GameError("too_late", 409);
+  }
+  if (room.mode === "party" && room.party) {
+    const verdict = await submitPartyAnswer(room, room.party, question, playerId, submission);
+    const state = await getState(code, token);
+    if (!state) throw new GameError("not_found", 404);
+    return { state, verdict };
   }
   const totalMs = room.secondsPerQuestion * 1000;
   const elapsedMs = Math.max(0, Math.round(room.now - room.phaseStartedAt));
@@ -373,6 +527,69 @@ export async function submitAnswer(
   return { state, verdict };
 }
 
+/**
+ * A party answer comes from the lantern's holder alone. A right answer passes
+ * the lantern on; a wrong pick, or asking for another question, costs fuse; a
+ * wrong typed answer may be tried again for as long as the lantern burns.
+ */
+async function submitPartyAnswer(
+  room: RoomSnap,
+  party: PartyState,
+  question: Question,
+  playerId: string,
+  submission: Submission,
+): Promise<Verdict> {
+  if (party.holderId !== playerId) throw new GameError("not_your_turn", 409);
+
+  let verdict: Verdict = "wrong";
+  let choice: number | null = null;
+  let text: string | null = null;
+  if ("text" in submission) {
+    if (question.type !== "open" || submission.text === "") throw new GameError("bad_choice", 400);
+    text = submission.text;
+    verdict = judge(text, question.accept ?? []).verdict;
+  } else if ("choice" in submission) {
+    choice = submission.choice;
+    if (question.type === "open" || !Number.isInteger(choice) || choice < 0 || choice >= question.options.length) {
+      throw new GameError("bad_choice", 400);
+    }
+    verdict = choice === question.answer ? "correct" : "wrong";
+  }
+  const correct = verdict === "correct";
+  const settled = correct || text === null;
+
+  if (settled) {
+    // The swap on the question index is what makes the move happen once.
+    const moved = await sql<{ code: string }>(
+      `update rooms set q_index = q_index + 1, phase_started_at = now(), party = $3::jsonb
+        where code = $1 and phase = 'question' and q_index = $2 returning code`,
+      [room.code, room.qIndex, JSON.stringify(correct ? passLantern(party, room.now) : burnFuse(party))],
+    );
+    if (moved.length === 0) throw new GameError("too_late", 409);
+  }
+  await sql(
+    `insert into answers (room_code, player_id, q_index, choice, text, correct, points, elapsed_ms, attempts, final)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9)
+     on conflict (player_id, q_index) do update
+       set choice = excluded.choice, text = coalesce(excluded.text, answers.text), correct = excluded.correct,
+           points = excluded.points, elapsed_ms = excluded.elapsed_ms, attempts = answers.attempts + 1,
+           final = excluded.final
+     where answers.final = false`,
+    [
+      room.code,
+      playerId,
+      room.qIndex,
+      choice,
+      text,
+      correct,
+      correct ? 1 : 0,
+      Math.max(0, Math.round(room.now - (room.phaseStartedAt ?? room.now))),
+      settled,
+    ],
+  );
+  return verdict;
+}
+
 async function loadQuestions(code: string): Promise<{ questions: Question[]; pool: Question[] } | null> {
   const rows = await sql<{ questions: Question[]; pool: Question[] }>(
     `select questions, pool from rooms where code = $1`,
@@ -409,13 +626,19 @@ export async function rematch(code: string, token: string | null): Promise<RoomC
   const stored = await loadQuestions(code);
   if (!stored) throw new GameError("not_found", 404);
 
+  const party = snap.room.mode === "party";
   const next = await createRoom({
     decks: snap.room.decks,
-    questions: pickQuestions(stored.pool, snap.room.questionCount, new Set(stored.questions.map((q) => q.id))),
+    questions: party
+      ? shuffle(stored.pool)
+      : pickQuestions(stored.pool, snap.room.questionCount, new Set(stored.questions.map((q) => q.id))),
     pool: stored.pool,
     generator: snap.room.generator,
     secondsPerQuestion: snap.room.secondsPerQuestion,
     host: { name: host.name, avatar: host.avatar },
+    mode: snap.room.mode,
+    lives: snap.room.party?.startLives,
+    isPublic: snap.room.isPublic,
   });
   await sql(`update rooms set next_code = $2 where code = $1`, [code, next.code]);
   return next;

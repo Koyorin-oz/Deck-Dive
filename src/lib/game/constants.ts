@@ -20,6 +20,31 @@ export const ANSWER_GRACE_MS = 700;
 /** A player who has not polled for this long no longer holds up the room. */
 export const CONNECTED_WINDOW_S = 12;
 
+/** Lantern Party: the elimination mode. */
+export const MIN_PARTY_PLAYERS = 2;
+export const MAX_PARTY_PLAYERS = 12;
+export const PARTY_LIVES = [1, 2, 3] as const;
+export const DEFAULT_PARTY_LIVES = 2;
+/** How long the room looks at a lantern that just went out. */
+export const POP_MS = 5000;
+/**
+ * A lantern passed with its fuse nearly out is saved: it burns this long for
+ * its new holder. Each save is shorter than the last, down to the floor, so
+ * no room can keep one lantern alight for ever.
+ */
+export const PARTY_MIN_FUSE_MS = 6000;
+export const PARTY_FUSE_STEP_MS = 800;
+export const PARTY_FLOOR_FUSE_MS = 2500;
+/** What a wrong pick or a swapped question costs the holder. */
+export const PARTY_BURN_MS = 4000;
+/** The lantern flickers for everyone in its last seconds. */
+export const PARTY_HOT_MS = 4000;
+
+export const MAX_CHAT_CHARS = 160;
+/** Lines of chat sent with the state of a room. */
+export const CHAT_HISTORY = 40;
+export const MAX_PUBLIC_ROOMS = 30;
+
 /** Tries at an open question before it locks. */
 export const MAX_ATTEMPTS = 3;
 export const MAX_ANSWER_CHARS = 80;

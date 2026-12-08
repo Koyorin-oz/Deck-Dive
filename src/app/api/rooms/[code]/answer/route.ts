@@ -4,7 +4,7 @@ import { typedAnswer } from "@/lib/server/schemas";
 import { normalizeCode, submitAnswer, type Submission } from "@/lib/server/store";
 
 const answerSchema = z.object({
-  qIndex: z.number().int().min(0).max(100),
+  qIndex: z.number().int().min(0).max(100_000),
   /** One of: an option picked, an answer typed, or a pass on a typed question. */
   choice: z.number().int().min(0).max(3).optional(),
   text: typedAnswer.optional(),

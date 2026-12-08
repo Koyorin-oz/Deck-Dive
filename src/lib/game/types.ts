@@ -56,14 +56,22 @@ export type AvatarId =
   | "angler"
   | "squid";
 
+/** `classic`: everyone answers every question. `party`: one lantern, passed around, last diver afloat wins. */
+export type GameMode = "classic" | "party";
+
 export interface PublicPlayer {
   id: string;
   name: string;
   avatar: AvatarId;
   isHost: boolean;
   connected: boolean;
+  /** Classic: points. Party: right answers. */
   score: number;
   depth: number;
+  /** Party only: lives left. Null in a classic dive. */
+  lives: number | null;
+  /** Party only: out of lives. */
+  out: boolean;
   /** Has locked an answer for the question on screen. */
   answered: boolean;
   /** Outcome of the question on screen, only once it is revealed. */
@@ -109,9 +117,50 @@ export interface PublicYou {
 
 export type Verdict = "correct" | "close" | "wrong";
 
+/** What everyone may know about a party in progress. The fuse itself stays on the server. */
+export interface PublicParty {
+  /** Lives each diver starts with. */
+  lives: number;
+  /** Who holds the lantern: the only diver who may answer. */
+  holderId: string | null;
+  /** The lantern is about to go out. */
+  hot: boolean;
+  /** What the holder is typing, for the room to read. */
+  draft: string;
+  alive: number;
+  /** During the reveal: who the lantern went out on. */
+  popped: { id: string; out: boolean } | null;
+  winnerId: string | null;
+  /** Once the party is over: every diver, the winner first. */
+  ranking: string[];
+}
+
+export interface ChatMessage {
+  id: number;
+  /** `chat`: a diver's line. `open` and `join`: lines the room writes itself. */
+  kind: "chat" | "open" | "join";
+  playerId: string | null;
+  name: string;
+  text: string;
+  at: number;
+}
+
+/** A room anyone may join from the list of public rooms. */
+export interface PublicRoom {
+  code: string;
+  mode: GameMode;
+  host: { name: string; avatar: AvatarId };
+  players: number;
+  max: number;
+  decks: string[];
+}
+
 export interface PublicState {
   now: number;
   code: string;
+  mode: GameMode;
+  /** Listed among the public rooms while it waits for divers. */
+  isPublic: boolean;
   phase: Phase;
   phaseStartedAt: number | null;
   phaseEndsAt: number | null;
@@ -124,6 +173,9 @@ export interface PublicState {
   you: PublicYou | null;
   question: PublicQuestion | null;
   reveal: PublicReveal | null;
+  party: PublicParty | null;
+  /** The last lines of the room's chat. Empty for someone without a seat. */
+  chat: ChatMessage[];
   nextCode: string | null;
 }
 
@@ -146,10 +198,13 @@ export interface ReviewItem {
   /** Share of the room that got it right, 0 to 1. */
   successRate: number;
   counts: number[];
+  /** Party only: the diver who held the lantern on this question, when it was not you. */
+  askedTo: string | null;
 }
 
 export interface ReviewPayload {
   code: string;
+  mode: GameMode;
   decks: DeckInfo[];
   generator: Generator;
   questionCount: number;
