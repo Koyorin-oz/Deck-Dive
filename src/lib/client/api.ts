@@ -7,7 +7,9 @@ import type {
   PublicState,
   ReviewPayload,
   RoomCredentials,
+  Verdict,
 } from "@/lib/game/types";
+import type { StarterId } from "@/lib/questions/starters/catalog";
 import type { Locale, MessageKey } from "@/lib/i18n/messages";
 import { localStore, type LocalStore } from "./local-store";
 
@@ -71,7 +73,7 @@ export interface CreateBody {
   questionCount: number;
   secondsPerQuestion: number;
   lang: Locale;
-  sample?: boolean;
+  starters?: StarterId[];
   decks?: DeckText[];
 }
 
@@ -89,8 +91,18 @@ export const api = {
     request<RoomCredentials>(`/api/rooms/${code}/join`, { method: "POST", body }),
   start: (code: string, token: string) =>
     request<PublicState>(`/api/rooms/${code}/start`, { method: "POST", token }),
-  answer: (code: string, token: string, qIndex: number, choice: number) =>
-    request<PublicState>(`/api/rooms/${code}/answer`, { method: "POST", token, body: { qIndex, choice } }),
+  /** Sends an option picked, an answer typed, or a pass on a typed question. */
+  answer: (
+    code: string,
+    token: string,
+    qIndex: number,
+    submission: { choice: number } | { text: string } | { pass: true },
+  ) =>
+    request<{ state: PublicState; verdict: Verdict }>(`/api/rooms/${code}/answer`, {
+      method: "POST",
+      token,
+      body: { qIndex, ...submission },
+    }),
   review: (code: string, token: string) => request<ReviewPayload>(`/api/rooms/${code}/review`, { token }),
   rematch: (code: string, token: string) =>
     request<RoomCredentials>(`/api/rooms/${code}/rematch`, { method: "POST", token }),

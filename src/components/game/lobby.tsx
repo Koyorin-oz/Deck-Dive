@@ -84,7 +84,7 @@ export function Lobby({ code, state, token, apply }: LobbyProps) {
         <h2 className="font-display text-2xl tracking-[0.14em] text-lumen uppercase">
           {t("lobby.players", { n: state.players.length })}
         </h2>
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+        <ul data-testid="player-list" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
           {state.players.map((player, index) => (
             <li
               key={player.id}

@@ -1,4 +1,5 @@
 import { ANSWER_GRACE_MS, COUNTDOWN_MS, REVEAL_MS } from "./constants";
+import { hintFor } from "./match";
 import { depthFor } from "./scoring";
 import type {
   AvatarId,
@@ -40,10 +41,16 @@ export interface PlayerSnap {
 export interface AnswerSnap {
   playerId: string;
   qIndex: number;
-  choice: number;
+  /** The option picked, or null for a typed answer. */
+  choice: number | null;
+  /** The last answer typed, or null for a picked option. */
+  text: string | null;
   correct: boolean;
   points: number;
   elapsedMs: number;
+  attempts: number;
+  /** False while the player may still try again: such a row does not count yet. */
+  final: boolean;
 }
 
 export interface Transition {
@@ -69,7 +76,9 @@ export function nextTransition(
 
   if (room.phase === "question") {
     const timeUp = elapsed >= room.secondsPerQuestion * 1000 + ANSWER_GRACE_MS;
-    const answered = new Set(answers.filter((a) => a.qIndex === room.qIndex).map((a) => a.playerId));
+    const answered = new Set(
+      answers.filter((a) => a.qIndex === room.qIndex && a.final).map((a) => a.playerId),
+    );
     const connected = players.filter((p) => p.connected);
     const everyoneIn = connected.length > 0 && connected.every((p) => answered.has(p.id));
     return timeUp || everyoneIn ? { phase: "reveal", qIndex: room.qIndex } : null;
@@ -121,8 +130,13 @@ export function buildPublicState(
 ): PublicState {
   const scores = visibleScores(room, answers);
   const live = room.phase === "question" || room.phase === "reveal";
-  const current = live ? answers.filter((a) => a.qIndex === room.qIndex) : [];
+  // Once the timer is out, the last try stands, even if tries were left.
+  const over = room.phase !== "question";
+  const current = live
+    ? answers.filter((a) => a.qIndex === room.qIndex).map((a) => (over ? { ...a, final: true } : a))
+    : [];
   const currentByPlayer = new Map(current.map((a) => [a.playerId, a]));
+  const settled = current.filter((a) => a.final);
 
   const publicPlayers: PublicPlayer[] = players.map((p) => {
     const score = scores.get(p.id) ?? 0;
@@ -135,10 +149,10 @@ export function buildPublicState(
       connected: p.connected,
       score,
       depth: depthFor(score, room.questionCount),
-      answered: answer !== undefined,
+      answered: answer?.final ?? false,
       last:
         room.phase === "reveal"
-          ? { correct: answer?.correct ?? false, points: answer?.points ?? 0 }
+          ? { correct: (answer?.final && answer.correct) ?? false, points: answer?.points ?? 0 }
           : null,
     };
   });
@@ -147,6 +161,14 @@ export function buildPublicState(
 
   const you = youId ? players.find((p) => p.id === youId) : undefined;
   const question = live && room.question ? room.question : null;
+  const mine = you ? currentByPlayer.get(you.id) : undefined;
+  const misses = [
+    ...new Set(
+      settled
+        .filter((a) => !a.correct && a.text !== null && a.text.trim() !== "")
+        .map((a) => a.text!.trim()),
+    ),
+  ].slice(0, 5);
 
   return {
     now: room.now,
@@ -161,7 +183,20 @@ export function buildPublicState(
     generator: room.generator,
     players: publicPlayers,
     you: you
-      ? { id: you.id, isHost: you.isHost, choice: currentByPlayer.get(you.id)?.choice ?? null }
+      ? {
+          id: you.id,
+          isHost: you.isHost,
+          choice: mine?.choice ?? null,
+          text: mine?.text ?? null,
+          attempts: mine?.attempts ?? 0,
+          locked: mine?.final ?? false,
+          // A typed answer is judged on the spot; a picked one waits for the reveal.
+          correct: question?.type === "open" && mine?.final ? mine.correct : null,
+          hint:
+            room.phase === "question" && question?.type === "open" && mine && !mine.final && question.accept?.[0]
+              ? hintFor(question.accept[0], mine.attempts)
+              : null,
+        }
       : null,
     question: question
       ? {
@@ -175,9 +210,12 @@ export function buildPublicState(
       room.phase === "reveal" && question
         ? {
             answer: question.answer,
+            answerText: question.type === "open" ? (question.accept?.[0] ?? null) : null,
             explanation: question.explanation,
             source: question.source,
-            counts: question.options.map((_, i) => current.filter((a) => a.choice === i).length),
+            counts: question.options.map((_, i) => settled.filter((a) => a.choice === i).length),
+            right: settled.filter((a) => a.correct).length,
+            misses,
           }
         : null,
     nextCode: room.nextCode,
@@ -218,9 +256,11 @@ export function buildReview(
       prompt: q.prompt,
       options: q.options,
       answer: q.answer,
+      accept: q.accept ?? [],
       explanation: q.explanation,
       source: q.source,
       choice: answer?.choice ?? null,
+      text: answer?.text ?? null,
       correct: answer?.correct ?? false,
       points: answer?.points ?? 0,
       elapsedMs: answer?.elapsedMs ?? null,

@@ -3,12 +3,17 @@ import type { DeckText, Question } from "@/lib/game/types";
 import { dedupeQuestions, shapeQuestion, shuffleOptions, type RawQuestion } from "./shape";
 
 /**
- * Question generation with no model behind it: fill-in-the-blank, definition
- * matching, "which section" and true/false items built from the slide text.
+ * Question generation with no model behind it. Most questions are typed: a
+ * word missing from a sentence of the course, or the term a definition
+ * describes. The rest are picked: "which section", a blank with four options,
+ * and true/false when nothing else can be built from a line.
  * It keeps the game playable when no API key is configured.
  */
 
 type Lang = "fr" | "en";
+
+/** Share of facts whose first question is a typed one. */
+const TYPED_SHARE = 0.75;
 
 interface Fact {
   deck: string;
@@ -40,6 +45,7 @@ const STOPWORDS = new Set(
 
 const TEXT: Record<Lang, {
   cloze: string;
+  blank: string;
   definition: string;
   section: string;
   tf: string;
@@ -53,6 +59,7 @@ const TEXT: Record<Lang, {
 }> = {
   fr: {
     cloze: "Complète la phrase du cours :",
+    blank: "Quel mot manque dans cette phrase du cours ?",
     definition: "Quel terme correspond à cette définition ?",
     section: "Dans quelle partie du cours trouve-t-on cette idée ?",
     tf: "Vrai ou faux ?",
@@ -66,6 +73,7 @@ const TEXT: Record<Lang, {
   },
   en: {
     cloze: "Complete the sentence from the course:",
+    blank: "Which word is missing from this sentence of the course?",
     definition: "Which term matches this definition?",
     section: "Which part of the course covers this idea?",
     tf: "True or false?",
@@ -254,32 +262,36 @@ export function generateOffline(
   const t = TEXT[lang];
   const quote = (s: string) => `${t.open}${s}${t.close}`;
   const vocabulary = new Vocabulary(facts);
-  const definitions = facts.map(asDefinition).filter((d): d is Definition => d !== null);
   const titles = [...new Set(facts.map((f) => f.title).filter((title) => title !== ""))];
 
   const explain = (fact: Fact) => `${t.slide(fact.slide, fact.title)} : ${quote(fact.text)}`;
   const source = (fact: Fact) => ({ deck: fact.deck, slide: fact.slide });
 
-  const build: Record<"definition" | "cloze" | "section" | "tf", (fact: Fact) => RawQuestion | null> = {
-    definition: (fact) => {
+  type Kind = "term" | "blank" | "section" | "pick" | "tf";
+  const build: Record<Kind, (fact: Fact) => RawQuestion | null> = {
+    term: (fact) => {
       const definition = asDefinition(fact);
       if (!definition) return null;
-      const others = shuffle(
-        [...new Set([...definitions.map((d) => d.term), ...titles])].filter(
-          (term) => term.toLowerCase() !== definition.term.toLowerCase(),
-        ),
-        random,
-      ).slice(0, 3);
-      if (others.length < 3) return null;
       return {
+        type: "open",
         prompt: `${t.definition} ${quote(definition.definition)}`,
-        options: [definition.term, ...others],
-        answer: 0,
+        answers: [definition.term],
         explanation: explain(fact),
         source: source(fact),
       };
     },
-    cloze: (fact) => {
+    blank: (fact) => {
+      const target = pickTarget(fact, vocabulary, random);
+      if (!target) return null;
+      return {
+        type: "open",
+        prompt: `${t.blank} ${quote(replaceAt(fact, target, "_____"))}`,
+        answers: [target.word],
+        explanation: explain(fact),
+        source: source(fact),
+      };
+    },
+    pick: (fact) => {
       const target = pickTarget(fact, vocabulary, random);
       if (!target) return null;
       const wrong = distractorsFor(fact, target, vocabulary, random);
@@ -330,18 +342,21 @@ export function generateOffline(
 
   // Each pass gives every fact one question, of a kind it has not had yet,
   // so questions spread over the whole course before any slide repeats.
-  const kinds = ["definition", "cloze", "tf", "section"] as const;
-  const used = new Map<Fact, Set<string>>();
+  const typed: Kind[] = ["term", "blank"];
+  const picked: Kind[] = ["section", "pick"];
+  const used = new Map<Fact, Set<Kind>>();
   const questions: Question[] = [];
-  for (let pass = 0; pass < kinds.length && questions.length < count; pass++) {
+  for (let pass = 0; pass < 4 && questions.length < count; pass++) {
     for (const fact of shuffle(facts, random)) {
       if (questions.length >= count) break;
-      const tried = used.get(fact) ?? new Set<string>();
+      const tried = used.get(fact) ?? new Set<Kind>();
       used.set(fact, tried);
-      // Rotate the starting kind so a deck is not all fill-in-the-blank.
-      const offset = Math.floor(random() * kinds.length);
-      for (let k = 0; k < kinds.length; k++) {
-        const kind = kinds[(k + offset) % kinds.length];
+      // Typed questions lead about three times in four; true/false is the last resort.
+      const order: Kind[] =
+        random() < TYPED_SHARE
+          ? [...typed, ...shuffle(picked, random), "tf"]
+          : [...shuffle(picked, random), ...typed, "tf"];
+      for (const kind of order) {
         if (tried.has(kind)) continue;
         tried.add(kind);
         const raw = build[kind](fact);

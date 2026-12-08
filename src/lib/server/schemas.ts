@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import {
   AVATARS,
+  MAX_ANSWER_CHARS,
   MAX_DECKS,
   MAX_NAME_LENGTH,
   MAX_SLIDES_PER_DECK,
@@ -10,6 +11,7 @@ import {
   SECONDS_OPTIONS,
 } from "@/lib/game/constants";
 import type { AvatarId } from "@/lib/game/types";
+import { STARTER_IDS } from "@/lib/questions/starters/catalog";
 
 /** One line of visible text: no control characters, single spaces. */
 function line(max: number) {
@@ -51,6 +53,10 @@ export const createSchema = z.object({
   questionCount: oneOf(QUESTION_COUNTS),
   secondsPerQuestion: oneOf(SECONDS_OPTIONS),
   lang: z.enum(["fr", "en"]),
-  sample: z.boolean().optional(),
+  /** Built-in packs to play, instead of decks. */
+  starters: z.array(z.enum(STARTER_IDS)).min(1).max(MAX_DECKS).optional(),
   decks: z.array(deckSchema).max(MAX_DECKS).optional(),
 });
+
+/** One typed answer: a single line, with nothing invisible in it. */
+export const typedAnswer = line(MAX_ANSWER_CHARS);

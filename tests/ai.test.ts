@@ -35,6 +35,18 @@ const GOOD = JSON.stringify({
       slide: 2,
     },
     { question: "Sans options", options: [], answer: 0 },
+    {
+      type: "open",
+      question: "Quel protocole de transport fonctionne sans connexion ?",
+      answers: ["UDP", "User Datagram Protocol"],
+      // A typed question does not keep options a model added by habit.
+      options: ["UDP", "TCP", "IP", "ARP"],
+      answer: 0,
+      explanation: "UDP envoie des datagrammes sans établir de connexion.",
+      deck: 1,
+      slide: 1,
+    },
+    { type: "open", question: "Expliquez pourquoi TCP est fiable.", answers: ["Parce qu'il numérote, acquitte et retransmet chaque segment perdu"] },
     { question: "TCP est un protocole fiable.", options: ["Vrai", "Faux"], answer: 0, explanation: "", deck: 9, slide: 1 },
   ],
 });
@@ -71,7 +83,11 @@ describe("generateWithAi", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const questions = await generateWithAi(config, decks, 5);
-    expect(questions).toHaveLength(2);
+    expect(questions).toHaveLength(3);
+
+    const udp = questions.find((q) => q.type === "open")!;
+    expect(udp).toMatchObject({ options: [], answer: -1, accept: ["UDP", "User Datagram Protocol"] });
+    expect(udp.source).toEqual({ deck: "Réseaux", slide: 1 });
 
     const ipv4 = questions.find((q) => q.prompt.includes("IPv4"))!;
     expect(ipv4.options[ipv4.answer]).toBe("32 bits");
@@ -83,6 +99,8 @@ describe("generateWithAi", () => {
     expect(url).toBe("https://llm.test/v1/chat/completions");
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer test-key");
     expect(String(init.body)).toContain("[deck 1, slide 2]");
+    // The model is asked for typed questions first, multiple choice for the hard ones.
+    expect(String(init.body)).toContain('\\"type\\":\\"open\\"');
   });
 
   it("falls back to the second model when the first one fails", async () => {
@@ -93,7 +111,7 @@ describe("generateWithAi", () => {
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    expect(await generateWithAi(config, decks, 5)).toHaveLength(2);
+    expect(await generateWithAi(config, decks, 5)).toHaveLength(3);
     expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body)).model).toBe("small");
   });
 

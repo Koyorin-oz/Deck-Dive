@@ -17,8 +17,20 @@ const question: Question = {
   prompt: "Which planet is the largest?",
   options: ["Mars", "Jupiter", "Venus", "Mercury"],
   answer: 1,
+  accept: [],
   explanation: "Jupiter is the largest planet.",
   source: { deck: "Astronomy", slide: 4 },
+};
+
+const typedQuestion: Question = {
+  id: "q3",
+  type: "open",
+  prompt: "Which planet is known as the Red Planet?",
+  options: [],
+  answer: -1,
+  accept: ["Mars", "the Red Planet"],
+  explanation: "Iron oxide gives Mars its colour.",
+  source: null,
 };
 
 function room(overrides: Partial<RoomSnap> = {}): RoomSnap {
@@ -45,7 +57,32 @@ const players: PlayerSnap[] = [
 ];
 
 function answer(playerId: string, qIndex: number, choice: number, points: number): AnswerSnap {
-  return { playerId, qIndex, choice, correct: choice === question.answer, points, elapsedMs: 3000 };
+  return {
+    playerId,
+    qIndex,
+    choice,
+    text: null,
+    correct: choice === question.answer,
+    points,
+    elapsedMs: 3000,
+    attempts: 1,
+    final: true,
+  };
+}
+
+function typed(playerId: string, text: string | null, overrides: Partial<AnswerSnap> = {}): AnswerSnap {
+  return {
+    playerId,
+    qIndex: 0,
+    choice: null,
+    text,
+    correct: false,
+    points: 0,
+    elapsedMs: 3000,
+    attempts: 1,
+    final: false,
+    ...overrides,
+  };
 }
 
 describe("scoring", () => {
@@ -95,6 +132,16 @@ describe("nextTransition", () => {
     });
   });
 
+  it("keeps a typed question open while a player still has tries left", () => {
+    const open = room({ question: typedQuestion });
+    const right = typed("p1", "mars", { correct: true, points: 90, final: true });
+    expect(nextTransition(open, players, [right, typed("p2", "venus")])).toBeNull();
+    expect(nextTransition(open, players, [right, typed("p2", "venus", { attempts: 3, final: true })])).toEqual({
+      phase: "reveal",
+      qIndex: 0,
+    });
+  });
+
   it("does not wait for a player who dropped out", () => {
     const withDropout = [players[0], { ...players[1], connected: false }];
     expect(nextTransition(room(), withDropout, [answer("p1", 0, 1, 90)])).toEqual({ phase: "reveal", qIndex: 0 });
@@ -133,7 +180,34 @@ describe("buildPublicState", () => {
       ["Sam", 0],
     ]);
     expect(revealed.reveal).toMatchObject({ answer: 1, counts: [1, 1, 0, 0] });
-    expect(revealed.you).toEqual({ id: "p2", isHost: false, choice: 0 });
+    expect(revealed.you).toMatchObject({ id: "p2", isHost: false, choice: 0, text: null, locked: true, correct: null });
+  });
+
+  it("tells a typing player how they are doing, and nobody else", () => {
+    const open = room({ question: typedQuestion });
+    const tries = [typed("p1", "mars", { correct: true, points: 90, final: true }), typed("p2", "venus", { attempts: 2 })];
+
+    const winner = buildPublicState(open, players, tries, "p1");
+    expect(winner.you).toMatchObject({ text: "mars", locked: true, correct: true, hint: null });
+    expect(winner.question).toEqual({ index: 0, type: "open", prompt: typedQuestion.prompt, options: [] });
+    expect(winner.reveal).toBeNull();
+    // Scores stay frozen and the answer key stays on the server.
+    expect(winner.players.map((p) => p.score)).toEqual([0, 0]);
+    expect(JSON.stringify(winner)).not.toContain("Red Planet\"");
+
+    const trying = buildPublicState(open, players, tries, "p2");
+    expect(trying.you).toMatchObject({ text: "venus", attempts: 2, locked: false, correct: null, hint: "M•••" });
+    expect(trying.players.find((p) => p.id === "p2")?.answered).toBe(false);
+    expect(JSON.stringify(trying)).not.toContain("mars");
+  });
+
+  it("reveals a typed question with the answer and what the room got wrong", () => {
+    const tries = [typed("p1", "mars", { correct: true, points: 90, final: true }), typed("p2", "venus", { attempts: 2 })];
+    const revealed = buildPublicState(room({ phase: "reveal", question: typedQuestion }), players, tries, "p2");
+    expect(revealed.reveal).toMatchObject({ answer: -1, answerText: "Mars", right: 1, misses: ["venus"], counts: [] });
+    // Out of time with tries left: the last try stands.
+    expect(revealed.you).toMatchObject({ locked: true, correct: false, hint: null });
+    expect(revealed.players.find((p) => p.id === "p2")?.last).toEqual({ correct: false, points: 0 });
   });
 
   it("shows no question in the lobby and no identity to a spectator", () => {
@@ -163,6 +237,18 @@ describe("buildReview", () => {
     expect(review?.items[1].answer).toBe(3);
     expect(review?.items[0].successRate).toBe(0.5);
     expect(review?.correctCount).toBe(1);
+  });
+
+  it("keeps what was typed, and every accepted answer, for the revision sheet", () => {
+    const review = buildReview(
+      finished,
+      [typedQuestion, second],
+      players,
+      [typed("p1", "the red planet", { correct: true, points: 80, final: true }), typed("p2", "venus")],
+      "p2",
+    );
+    expect(review?.items[0]).toMatchObject({ type: "open", text: "venus", correct: false, accept: typedQuestion.accept });
+    expect(review?.items[0].successRate).toBe(0.5);
   });
 
   it("ranks players and names the winner", () => {

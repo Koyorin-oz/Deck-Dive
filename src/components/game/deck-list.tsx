@@ -1,6 +1,6 @@
 "use client";
 
-import { PresentationIcon } from "lucide-react";
+import { AnchorIcon, PresentationIcon } from "lucide-react";
 import type { PublicState } from "@/lib/game/types";
 import { useI18n } from "@/lib/i18n/provider";
 
@@ -18,9 +18,15 @@ export function DeckList({ state }: { state: PublicState }) {
       <ul className="flex flex-col gap-2">
         {state.decks.map((deck) => (
           <li key={deck.name} className="flex items-center gap-3">
-            <PresentationIcon className="size-5 shrink-0 text-gold" />
+            {deck.slides > 0 ? (
+              <PresentationIcon className="size-5 shrink-0 text-gold" />
+            ) : (
+              <AnchorIcon className="size-5 shrink-0 text-gold" />
+            )}
             <span className="min-w-0 flex-1 truncate font-display text-xl text-foam">{deck.name}</span>
-            <span className="shrink-0 font-display text-lg text-drift">{t("lobby.slides", { n: n(deck.slides) })}</span>
+            <span className="shrink-0 font-display text-lg text-drift">
+              {deck.slides > 0 ? t("lobby.slides", { n: n(deck.slides) }) : t("starters.badge")}
+            </span>
           </li>
         ))}
       </ul>

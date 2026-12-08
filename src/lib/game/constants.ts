@@ -20,6 +20,9 @@ export const ANSWER_GRACE_MS = 700;
 /** A player who has not polled for this long no longer holds up the room. */
 export const CONNECTED_WINDOW_S = 12;
 
+/** Tries at an open question before it locks. */
+export const MAX_ATTEMPTS = 3;
+export const MAX_ANSWER_CHARS = 80;
 export const MAX_POINTS = 100;
 export const BASE_POINTS = 50;
 

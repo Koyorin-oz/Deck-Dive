@@ -1,14 +1,22 @@
+import { normalizeAnswer } from "@/lib/game/match";
 import type { Question, QuestionSource, QuestionType } from "@/lib/game/types";
 
 export const MAX_PROMPT_CHARS = 420;
 export const MAX_OPTION_CHARS = 180;
 export const MAX_EXPLANATION_CHARS = 600;
+/** A typed answer is a term, a name or a number, not a sentence. */
+export const MAX_TYPED_CHARS = 48;
+export const MAX_TYPED_WORDS = 5;
+export const MAX_ACCEPTED = 12;
 
 export interface RawQuestion {
   type?: unknown;
   prompt: unknown;
-  options: unknown;
-  answer: unknown;
+  /** Picked questions: 2 or 4 options and the index of the right one. */
+  options?: unknown;
+  answer?: unknown;
+  /** Typed questions: the expected answer first, then every other form to accept. */
+  answers?: unknown;
   explanation?: unknown;
   source?: QuestionSource | null;
 }
@@ -27,11 +35,63 @@ export function newQuestionId(random: () => number = Math.random): string {
  * Turns generator output, which may be malformed, into a playable question,
  * or null when it cannot be one. Nothing unchecked reaches a room.
  */
+function shapeSource(source: RawQuestion["source"]): QuestionSource | null {
+  if (!source) return null;
+  return {
+    deck: text(source.deck, 80),
+    slide:
+      typeof source.slide === "number" && Number.isInteger(source.slide) && source.slide > 0 ? source.slide : null,
+  };
+}
+
+/** The answers a typed question accepts, or null when it cannot be fairly typed. */
+function shapeAccepted(raw: unknown, prompt: string): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const accept: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const answer = text(item, 200);
+    const key = normalizeAnswer(answer);
+    if (key === "" || seen.has(key)) continue;
+    const typable = answer.length <= MAX_TYPED_CHARS && answer.split(" ").length <= MAX_TYPED_WORDS;
+    // The first answer is the correction: if it is a sentence, this is not a typed question.
+    if (!typable) {
+      if (accept.length === 0) return null;
+      continue;
+    }
+    seen.add(key);
+    accept.push(answer);
+    if (accept.length >= MAX_ACCEPTED) break;
+  }
+  if (accept.length === 0) return null;
+  // A prompt that spells out the answer is not a question.
+  const spelled = normalizeAnswer(prompt);
+  if (accept.some((answer) => normalizeAnswer(answer).length >= 4 && spelled.includes(normalizeAnswer(answer)))) {
+    return null;
+  }
+  return accept;
+}
+
+/**
+ * Turns generator output, which may be malformed, into a playable question,
+ * or null when it cannot be one. Nothing unchecked reaches a room.
+ */
 export function shapeQuestion(raw: RawQuestion, random: () => number = Math.random): Question | null {
   const prompt = text(raw.prompt, MAX_PROMPT_CHARS);
-  if (prompt.length < 8 || !Array.isArray(raw.options)) return null;
+  if (prompt.length < 8) return null;
+  const base = {
+    id: newQuestionId(random),
+    prompt,
+    explanation: text(raw.explanation, MAX_EXPLANATION_CHARS),
+    source: shapeSource(raw.source),
+  };
 
-  const options = raw.options.map((o) => text(o, MAX_OPTION_CHARS));
+  const options = Array.isArray(raw.options) ? raw.options.map((o) => text(o, MAX_OPTION_CHARS)) : [];
+  if (raw.type === "open" || options.length === 0) {
+    const accept = shapeAccepted(raw.answers, prompt);
+    return accept ? { ...base, type: "open", options: [], answer: -1, accept } : null;
+  }
+
   if (options.some((o) => o === "")) return null;
   if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return null;
 
@@ -41,23 +101,7 @@ export function shapeQuestion(raw: RawQuestion, random: () => number = Math.rand
   const answer = typeof raw.answer === "number" ? raw.answer : Number.NaN;
   if (!Number.isInteger(answer) || answer < 0 || answer >= options.length) return null;
 
-  return {
-    id: newQuestionId(random),
-    type,
-    prompt,
-    options,
-    answer,
-    explanation: text(raw.explanation, MAX_EXPLANATION_CHARS),
-    source: raw.source
-      ? {
-          deck: text(raw.source.deck, 80),
-          slide:
-            typeof raw.source.slide === "number" && Number.isInteger(raw.source.slide) && raw.source.slide > 0
-              ? raw.source.slide
-              : null,
-        }
-      : null,
-  };
+  return { ...base, type, options, answer, accept: [] };
 }
 
 /** Moves the right answer to a random position: generators favour the first slot. */

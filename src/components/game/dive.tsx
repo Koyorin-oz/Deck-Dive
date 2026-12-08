@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckIcon, LockIcon, XIcon } from "lucide-react";
+import { CheckIcon, FlameIcon, KeyboardIcon, LockIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { DepthGauge } from "@/components/game/depth-gauge";
+import { TypedAnswer } from "@/components/game/typed-answer";
 import { useAnimatedNumber, useServerClock } from "@/hooks/use-clock";
 import { api, errorKey } from "@/lib/client/api";
 import { sfx } from "@/lib/client/sound";
@@ -90,7 +91,8 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
 
   // What the server recorded wins; until it answers, show what was just pressed.
   const choice = state.you?.choice ?? (sent && sent.qIndex === state.qIndex ? sent.choice : null);
-  const canAnswer = state.phase === "question" && choice === null;
+  const open = question?.type === "open";
+  const canAnswer = state.phase === "question" && choice === null && !open;
   const depth = useAnimatedNumber(me?.depth ?? 0);
   const score = useAnimatedNumber(me?.score ?? 0);
   const answeredCount = state.players.filter((p) => p.answered).length;
@@ -101,7 +103,7 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
       setSent({ qIndex: state.qIndex, choice: index });
       sfx.lock();
       try {
-        apply(await api.answer(code, token, state.qIndex, index));
+        apply((await api.answer(code, token, state.qIndex, { choice: index })).state);
       } catch (error) {
         setSent(null);
         toast.error(t(errorKey(error)));
@@ -125,7 +127,9 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
 
   if (!question) return null;
 
-  const outcome = reveal ? (choice === null ? "timeout" : me?.last?.correct ? "correct" : "wrong") : null;
+  const tried = open ? (state.you?.attempts ?? 0) > 0 : choice !== null;
+  const outcome = reveal ? (me?.last?.correct ? "correct" : tried ? "wrong" : "timeout") : null;
+  const typed = state.you?.text ?? null;
 
   return (
     <div className="mx-auto grid w-full max-w-6xl flex-1 gap-5 px-4 pb-10 sm:px-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
@@ -146,10 +150,24 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
         <Timer state={state} offset={offset} />
 
         <div key={question.index} className="animate-sink flex flex-col gap-4">
-          <h1 className="panel px-5 py-6 font-display text-3xl leading-[1.1] text-foam sm:px-7 sm:py-8 sm:text-4xl">
-            {question.prompt}
-          </h1>
+          <div className="panel flex flex-col gap-3 px-5 py-6 sm:px-7 sm:py-8">
+            <span
+              data-testid="question-type"
+              data-type={question.type}
+              className={cn(
+                "px-corners flex w-fit items-center gap-2 px-2.5 py-0.5 font-display text-lg tracking-[0.12em] uppercase",
+                open ? "bg-lumen/15 text-lumen" : "bg-gold/15 text-gold",
+              )}
+            >
+              {open ? <KeyboardIcon className="size-4" /> : <FlameIcon className="size-4" />}
+              {t(`q.badge.${question.type}`)}
+            </span>
+            <h1 className="font-display text-3xl leading-[1.1] text-foam sm:text-4xl">{question.prompt}</h1>
+          </div>
 
+          {open ? (
+            <TypedAnswer code={code} token={token} state={state} apply={apply} />
+          ) : (
           <ol className={cn("grid gap-3", question.options.length > 2 ? "sm:grid-cols-2" : "grid-cols-2")}>
             {question.options.map((option, index) => {
               const picked = choice === index;
@@ -209,9 +227,10 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
               );
             })}
           </ol>
+          )}
         </div>
 
-        {!reveal && (
+        {!reveal && !open && (
           <p className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 font-display text-xl text-drift">
             {choice !== null ? (
               <span className="flex items-center gap-2 text-lumen">
@@ -226,6 +245,11 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
                 {t("q.waiting", { n: answeredCount, total: state.players.length })}
               </span>
             )}
+          </p>
+        )}
+        {!reveal && open && state.players.length > 1 && (
+          <p className="text-right font-display text-xl text-drift tabular-nums">
+            {t("q.waiting", { n: answeredCount, total: state.players.length })}
           </p>
         )}
 
@@ -248,6 +272,40 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
                 {t(outcome === "correct" ? "reveal.sink" : "reveal.stay", { m: n(me?.depth ?? 0) })}
               </p>
             </div>
+            {reveal.answerText !== null && (
+              <div className="flex flex-col gap-2">
+                <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="font-display text-xl tracking-[0.14em] text-kelp uppercase">{t("reveal.answer")}</span>
+                  <span data-testid="answer-text" className="font-display text-4xl leading-none text-foam">
+                    {reveal.answerText}
+                  </span>
+                </p>
+                <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 font-display text-xl text-drift">
+                  <span>
+                    {t("reveal.yours")}{" "}
+                    <span className={outcome === "correct" ? "text-kelp" : "text-coral"}>
+                      {typed ?? t("reveal.none")}
+                    </span>
+                    {outcome === "correct" && typed !== null && typed.toLowerCase() !== reveal.answerText.toLowerCase() && (
+                      <span className="text-drift"> · {t("reveal.counted")}</span>
+                    )}
+                  </span>
+                  {state.players.length > 1 && (
+                    <span className="tabular-nums">{t("reveal.found", { n: reveal.right, total: state.players.length })}</span>
+                  )}
+                </p>
+                {reveal.misses.length > 0 && state.players.length > 1 && (
+                  <p className="flex flex-wrap items-center gap-2 font-display text-lg text-drift">
+                    {t("reveal.misses")}
+                    {reveal.misses.map((miss) => (
+                      <span key={miss} className="px-corners bg-coral/12 px-2 py-0.5 text-coral line-through">
+                        {miss}
+                      </span>
+                    ))}
+                  </p>
+                )}
+              </div>
+            )}
             {reveal.explanation !== "" && (
               <p className="text-base leading-relaxed text-foam/90">
                 <span className="mr-2 font-display text-xl tracking-[0.14em] text-lumen uppercase">

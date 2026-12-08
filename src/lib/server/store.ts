@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import {
   ANSWER_GRACE_MS,
   CONNECTED_WINDOW_S,
+  MAX_ATTEMPTS,
   MAX_PLAYERS,
   normalizeRoomCode,
   ROOM_CODE_ALPHABET,
@@ -17,6 +18,7 @@ import {
   type PlayerSnap,
   type RoomSnap,
 } from "@/lib/game/engine";
+import { judge } from "@/lib/game/match";
 import { pickQuestions } from "@/lib/game/pick";
 import { pointsFor } from "@/lib/game/scoring";
 import type {
@@ -28,6 +30,7 @@ import type {
   Question,
   ReviewPayload,
   RoomCredentials,
+  Verdict,
 } from "@/lib/game/types";
 import { sql } from "./db";
 
@@ -74,10 +77,13 @@ interface PlayerRow {
 interface AnswerRow {
   player_id: string;
   q_index: number;
-  choice: number;
+  choice: number | null;
+  text: string | null;
   correct: boolean;
   points: number;
   elapsed_ms: number;
+  attempts: number;
+  final: boolean;
 }
 
 interface Snapshot {
@@ -122,7 +128,8 @@ async function loadSnapshot(code: string): Promise<Snapshot | null> {
       [code, CONNECTED_WINDOW_S],
     ),
     sql<AnswerRow>(
-      `select player_id, q_index, choice, correct, points, elapsed_ms from answers where room_code = $1`,
+      `select player_id, q_index, choice, text, correct, points, elapsed_ms, attempts, final
+         from answers where room_code = $1`,
       [code],
     ),
   ]);
@@ -154,9 +161,12 @@ async function loadSnapshot(code: string): Promise<Snapshot | null> {
       playerId: a.player_id,
       qIndex: a.q_index,
       choice: a.choice,
+      text: a.text,
       correct: a.correct,
       points: a.points,
       elapsedMs: a.elapsed_ms,
+      attempts: a.attempts,
+      final: a.final,
     })),
   };
 }
@@ -284,12 +294,21 @@ export async function startGame(code: string, token: string | null): Promise<Pub
   return state;
 }
 
+/** What a player sends for the question on screen: an option, a typed answer, or a pass. */
+export type Submission = { choice: number } | { text: string } | { pass: true };
+
+export interface AnswerResult {
+  state: PublicState;
+  /** How the submission was judged. A wrong pick or a pass is "wrong". */
+  verdict: Verdict;
+}
+
 export async function submitAnswer(
   code: string,
   token: string | null,
   qIndex: number,
-  choice: number,
-): Promise<PublicState> {
+  submission: Submission,
+): Promise<AnswerResult> {
   const playerId = await findPlayerId(code, token);
   if (!playerId) throw new GameError("not_player", 401);
   const snap = await loadAndTick(code);
@@ -300,23 +319,58 @@ export async function submitAnswer(
   if (room.phase !== "question" || room.qIndex !== qIndex || !question || room.phaseStartedAt === null) {
     throw new GameError("too_late", 409);
   }
-  if (!Number.isInteger(choice) || choice < 0 || choice >= question.options.length) {
-    throw new GameError("bad_choice", 400);
-  }
   const totalMs = room.secondsPerQuestion * 1000;
   const elapsedMs = Math.max(0, Math.round(room.now - room.phaseStartedAt));
   if (elapsedMs > totalMs + ANSWER_GRACE_MS) throw new GameError("too_late", 409);
+  const elapsed = Math.min(elapsedMs, totalMs);
 
-  const correct = choice === question.answer;
-  // The first answer is final: a second submission changes nothing.
-  await sql(
-    `insert into answers (room_code, player_id, q_index, choice, correct, points, elapsed_ms)
-     values ($1, $2, $3, $4, $5, $6, $7) on conflict (player_id, q_index) do nothing`,
-    [code, playerId, qIndex, choice, correct, pointsFor(correct, elapsedMs, totalMs), Math.min(elapsedMs, totalMs)],
-  );
+  let verdict: Verdict = "wrong";
+  if (question.type === "open") {
+    if ("choice" in submission) throw new GameError("bad_choice", 400);
+    const text = "text" in submission ? submission.text : "";
+    if ("text" in submission) {
+      if (text === "") throw new GameError("bad_choice", 400);
+      verdict = judge(text, question.accept ?? []).verdict;
+    }
+    const correct = verdict === "correct";
+    // Each try replaces the last one until the answer is right, passed, or out of tries.
+    await sql(
+      `insert into answers (room_code, player_id, q_index, choice, text, correct, points, elapsed_ms, attempts, final)
+       values ($1, $2, $3, null, $4, $5, $6, $7, 1, $8)
+       on conflict (player_id, q_index) do update
+         set text = coalesce(excluded.text, answers.text), correct = excluded.correct, points = excluded.points,
+             elapsed_ms = excluded.elapsed_ms, attempts = answers.attempts + 1,
+             final = excluded.final or answers.attempts + 1 >= $9
+       where answers.final = false`,
+      [
+        code,
+        playerId,
+        qIndex,
+        text === "" ? null : text,
+        correct,
+        pointsFor(correct, elapsedMs, totalMs),
+        elapsed,
+        correct || "pass" in submission || MAX_ATTEMPTS <= 1,
+        MAX_ATTEMPTS,
+      ],
+    );
+  } else {
+    const choice = "choice" in submission ? submission.choice : -1;
+    if (!Number.isInteger(choice) || choice < 0 || choice >= question.options.length) {
+      throw new GameError("bad_choice", 400);
+    }
+    const correct = choice === question.answer;
+    verdict = correct ? "correct" : "wrong";
+    // The first pick is final: a second submission changes nothing.
+    await sql(
+      `insert into answers (room_code, player_id, q_index, choice, correct, points, elapsed_ms)
+       values ($1, $2, $3, $4, $5, $6, $7) on conflict (player_id, q_index) do nothing`,
+      [code, playerId, qIndex, choice, correct, pointsFor(correct, elapsedMs, totalMs), elapsed],
+    );
+  }
   const state = await getState(code, token);
   if (!state) throw new GameError("not_found", 404);
-  return state;
+  return { state, verdict };
 }
 
 async function loadQuestions(code: string): Promise<{ questions: Question[]; pool: Question[] } | null> {

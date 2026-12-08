@@ -9,16 +9,30 @@ export function shuffle<T>(items: readonly T[], random: () => number = Math.rand
   return out;
 }
 
-/** Draws `count` questions from the pool, unseen ones first. */
+/**
+ * Draws `count` questions from the pool, unseen ones first. Typed and picked
+ * questions keep the proportions of the pool, so every dive has the same feel:
+ * mostly typing, with a few multiple-choice questions among them.
+ */
 export function pickQuestions(
   pool: readonly Question[],
   count: number,
   seen: ReadonlySet<string> = new Set(),
   random: () => number = Math.random,
 ): Question[] {
-  const fresh = shuffle(pool.filter((q) => !seen.has(q.id)), random);
-  const used = shuffle(pool.filter((q) => seen.has(q.id)), random);
-  return shuffle([...fresh, ...used].slice(0, count), random);
+  const fresh = (questions: Question[]) => [
+    ...shuffle(questions.filter((q) => !seen.has(q.id)), random),
+    ...shuffle(questions.filter((q) => seen.has(q.id)), random),
+  ];
+  const typed = fresh(pool.filter((q) => q.type === "open"));
+  const picked = fresh(pool.filter((q) => q.type !== "open"));
+  const total = Math.min(count, pool.length);
+
+  let share = Math.round((total * picked.length) / Math.max(1, pool.length));
+  // A pool with both kinds shows both, as soon as the dive is long enough.
+  if (typed.length > 0 && picked.length > 0 && total >= 4) share = Math.min(Math.max(share, 1), total - 1);
+  const typedCount = Math.min(total - Math.min(share, picked.length), typed.length);
+  return shuffle([...typed.slice(0, typedCount), ...picked.slice(0, total - typedCount)], random);
 }
 
 /** Small seedable generator, so question generation can be tested. */

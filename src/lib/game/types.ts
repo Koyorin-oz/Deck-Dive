@@ -1,4 +1,5 @@
-export type QuestionType = "mcq" | "tf";
+/** `open` is answered by typing; `mcq` and `tf` by picking an option. */
+export type QuestionType = "open" | "mcq" | "tf";
 
 export interface QuestionSource {
   deck: string;
@@ -9,8 +10,15 @@ export interface Question {
   id: string;
   type: QuestionType;
   prompt: string;
+  /** Empty for an open question. */
   options: string[];
+  /** Index of the right option, or -1 for an open question. */
   answer: number;
+  /**
+   * Open questions only: every answer to accept. The first is the one shown
+   * as the correction; the rest are synonyms, short forms and translations.
+   */
+  accept: string[];
   explanation: string;
   source: QuestionSource | null;
 }
@@ -30,6 +38,7 @@ export interface DeckText {
 
 export interface DeckInfo {
   name: string;
+  /** Slide count, or 0 for a built-in starter pack. */
   slides: number;
 }
 
@@ -70,11 +79,35 @@ export interface PublicQuestion {
 
 export interface PublicReveal {
   answer: number;
+  /** Open questions: the expected answer, as it should be written. */
+  answerText: string | null;
   explanation: string;
   source: QuestionSource | null;
   /** How many players picked each option. */
   counts: number[];
+  /** How many players got it right. */
+  right: number;
+  /** Open questions: a few of the wrong answers the room typed. */
+  misses: string[];
 }
+
+/** What the player has done on the question on screen. */
+export interface PublicYou {
+  id: string;
+  isHost: boolean;
+  choice: number | null;
+  /** Open questions: the last answer typed. */
+  text: string | null;
+  attempts: number;
+  /** No further answer is accepted for this question. */
+  locked: boolean;
+  /** Open questions, once locked: whether the answer was right. Null otherwise. */
+  correct: boolean | null;
+  /** Open questions, after a miss: the shape of the answer, such as "ré••••••••". */
+  hint: string | null;
+}
+
+export type Verdict = "correct" | "close" | "wrong";
 
 export interface PublicState {
   now: number;
@@ -88,7 +121,7 @@ export interface PublicState {
   decks: DeckInfo[];
   generator: Generator;
   players: PublicPlayer[];
-  you: { id: string; isHost: boolean; choice: number | null } | null;
+  you: PublicYou | null;
   question: PublicQuestion | null;
   reveal: PublicReveal | null;
   nextCode: string | null;
@@ -100,10 +133,13 @@ export interface ReviewItem {
   prompt: string;
   options: string[];
   answer: number;
+  accept: string[];
   explanation: string;
   source: QuestionSource | null;
   /** The player's pick, or null when the timer ran out. */
   choice: number | null;
+  /** Open questions: what the player typed last, or null. */
+  text: string | null;
   correct: boolean;
   points: number;
   elapsedMs: number | null;

@@ -34,43 +34,76 @@ export function QuestionCard({ item, playerCount }: { item: ReviewItem; playerCo
 
       <h3 className="font-display text-3xl leading-[1.1] text-foam">{item.prompt}</h3>
 
-      <ul className="flex flex-col gap-2">
-        {item.options.map((option, index) => {
-          const right = index === item.answer;
-          const picked = index === item.choice;
-          return (
-            <li
-              key={index}
-              className={cn(
-                "px-corners flex items-center gap-3 px-3 py-2",
-                right
-                  ? "bg-kelp/12 shadow-[inset_0_0_0_2px_var(--color-kelp)]"
-                  : picked
-                    ? "bg-coral/12 shadow-[inset_0_0_0_2px_var(--color-coral)]"
-                    : "bg-abyss/40 shadow-[inset_0_0_0_1px_var(--color-line)]",
-              )}
-            >
-              <span
+      {item.type === "open" && (
+        <div className="flex flex-col gap-2">
+          <p
+            className={cn(
+              "px-corners flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2",
+              item.correct
+                ? "bg-kelp/12 shadow-[inset_0_0_0_2px_var(--color-kelp)]"
+                : "bg-coral/12 shadow-[inset_0_0_0_2px_var(--color-coral)]",
+            )}
+          >
+            <span className={cn("font-display text-base tracking-wide uppercase", item.correct ? "text-kelp" : "text-coral")}>
+              {t("review.yours")}
+            </span>
+            <span className={cn("font-display text-2xl leading-tight break-words text-foam", !item.correct && item.text && "line-through decoration-coral")}>
+              {item.text ?? t(item.elapsedMs === null ? "review.noAnswer" : "review.typedNone")}
+            </span>
+          </p>
+          <p className="px-corners flex flex-wrap items-baseline gap-x-3 gap-y-1 bg-kelp/12 px-3 py-2 shadow-[inset_0_0_0_2px_var(--color-kelp)]">
+            <span className="font-display text-base tracking-wide text-kelp uppercase">{t("review.correct")}</span>
+            <span data-testid="review-answer" className="font-display text-2xl leading-tight break-words text-foam">
+              {item.accept[0]}
+            </span>
+          </p>
+          {item.accept.length > 1 && (
+            <p className="font-display text-lg text-drift">
+              {t("review.accepted")} {item.accept.slice(1).join(" · ")}
+            </p>
+          )}
+        </div>
+      )}
+
+      {item.type !== "open" && (
+        <ul className="flex flex-col gap-2">
+          {item.options.map((option, index) => {
+            const right = index === item.answer;
+            const picked = index === item.choice;
+            return (
+              <li
+                key={index}
                 className={cn(
-                  "w-5 shrink-0 text-center font-display text-2xl",
-                  right ? "text-kelp" : picked ? "text-coral" : "text-drift",
+                  "px-corners flex items-center gap-3 px-3 py-2",
+                  right
+                    ? "bg-kelp/12 shadow-[inset_0_0_0_2px_var(--color-kelp)]"
+                    : picked
+                      ? "bg-coral/12 shadow-[inset_0_0_0_2px_var(--color-coral)]"
+                      : "bg-abyss/40 shadow-[inset_0_0_0_1px_var(--color-line)]",
                 )}
               >
-                {LETTERS[index]}
-              </span>
-              <span className={cn("min-w-0 flex-1 font-display text-xl leading-tight break-words", right || picked ? "text-foam" : "text-drift")}>
-                {option}
-              </span>
-              <span className="flex shrink-0 flex-col items-end font-display text-base leading-tight tracking-wide uppercase">
-                {right && <span className="text-kelp">{t("review.correct")}</span>}
-                {picked && <span className={right ? "text-kelp" : "text-coral"}>{t("review.yours")}</span>}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+                <span
+                  className={cn(
+                    "w-5 shrink-0 text-center font-display text-2xl",
+                    right ? "text-kelp" : picked ? "text-coral" : "text-drift",
+                  )}
+                >
+                  {LETTERS[index]}
+                </span>
+                <span className={cn("min-w-0 flex-1 font-display text-xl leading-tight break-words", right || picked ? "text-foam" : "text-drift")}>
+                  {option}
+                </span>
+                <span className="flex shrink-0 flex-col items-end font-display text-base leading-tight tracking-wide uppercase">
+                  {right && <span className="text-kelp">{t("review.correct")}</span>}
+                  {picked && <span className={right ? "text-kelp" : "text-coral"}>{t("review.yours")}</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-      {item.choice === null && <p className="font-display text-xl text-coral">{t("review.noAnswer")}</p>}
+      {item.type !== "open" && item.choice === null && <p className="font-display text-xl text-coral">{t("review.noAnswer")}</p>}
 
       {item.explanation !== "" && (
         <p className="border-l-2 border-lumen pl-4 text-base leading-relaxed text-foam/90">

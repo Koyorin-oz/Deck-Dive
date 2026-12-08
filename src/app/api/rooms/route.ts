@@ -3,7 +3,8 @@ import { pickQuestions } from "@/lib/game/pick";
 import type { DeckInfo, Generator, Question } from "@/lib/game/types";
 import { aiConfig } from "@/lib/questions/ai";
 import { generatePool, MIN_QUESTIONS } from "@/lib/questions/generate";
-import { sampleDeck, sampleQuestions } from "@/lib/questions/sample";
+import { dedupeQuestions } from "@/lib/questions/shape";
+import { starterDeck, starterQuestions } from "@/lib/questions/starters";
 import { crossSite, fail, handle, ok, readJson } from "@/lib/server/http";
 import { allow, clientKey, limits } from "@/lib/server/ratelimit";
 import { createSchema } from "@/lib/server/schemas";
@@ -28,10 +29,11 @@ export async function POST(request: Request) {
     let generator: Generator;
     let decks: DeckInfo[];
 
-    if (input.sample) {
-      pool = sampleQuestions(input.lang);
+    if (input.starters) {
+      const ids = [...new Set(input.starters)];
+      pool = dedupeQuestions(ids.flatMap((id) => starterQuestions(id, input.lang)));
       generator = "sample";
-      decks = [sampleDeck(input.lang)];
+      decks = ids.map((id) => starterDeck(id, input.lang));
     } else {
       const texts = input.decks ?? [];
       if (texts.length === 0) return fail("bad_request", 400);

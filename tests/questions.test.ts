@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { mulberry32, pickQuestions } from "@/lib/game/pick";
 import type { DeckText, Question } from "@/lib/game/types";
 import { detectLanguage, generateOffline } from "@/lib/questions/offline";
-import { sampleQuestions } from "@/lib/questions/sample";
+import { judge } from "@/lib/game/match";
 import { dedupeQuestions, shapeQuestion, shuffleOptions } from "@/lib/questions/shape";
+import { starterDeck, starterQuestions } from "@/lib/questions/starters";
+import { STARTERS } from "@/lib/questions/starters/catalog";
 
 const deck: DeckText = {
   name: "Réseaux",
@@ -51,12 +53,21 @@ const deck: DeckText = {
 };
 
 function assertPlayable(q: Question) {
+  expect(q.prompt.length).toBeGreaterThan(8);
+  if (q.type === "open") {
+    expect(q.options).toEqual([]);
+    expect(q.answer).toBe(-1);
+    expect(q.accept.length).toBeGreaterThan(0);
+    // Every listed answer is one the matcher takes, and the prompt does not give it away.
+    for (const answer of q.accept) expect(judge(answer, q.accept).verdict).toBe("correct");
+    return;
+  }
+  expect(q.accept).toEqual([]);
   expect(q.options.length === 4 || q.options.length === 2).toBe(true);
   expect(q.type).toBe(q.options.length === 2 ? "tf" : "mcq");
   expect(q.answer).toBeGreaterThanOrEqual(0);
   expect(q.answer).toBeLessThan(q.options.length);
   expect(new Set(q.options.map((o) => o.toLowerCase())).size).toBe(q.options.length);
-  expect(q.prompt.length).toBeGreaterThan(8);
 }
 
 describe("shapeQuestion", () => {
@@ -67,6 +78,27 @@ describe("shapeQuestion", () => {
     expect(shapeQuestion({ prompt: "Answer as text?", options: ["a", "b", "c", "d"], answer: "1" })).toBeNull();
     expect(shapeQuestion({ prompt: "short", options: ["a", "b", "c", "d"], answer: 0 })).toBeNull();
     expect(shapeQuestion({ prompt: "Options not a list?", options: "abcd", answer: 0 })).toBeNull();
+  });
+
+  it("shapes a typed question and tidies its accepted answers", () => {
+    const q = shapeQuestion({
+      type: "open",
+      prompt: "Which protocol turns a domain name into an IP address?",
+      answers: ["DNS", " dns ", "Domain Name System", "", "the system that resolves names for every host on the Internet"],
+      explanation: "DNS is the phone book of the Internet.",
+    });
+    expect(q).toMatchObject({ type: "open", options: [], answer: -1, accept: ["DNS", "Domain Name System"] });
+  });
+
+  it("rejects a typed question that cannot be fairly typed", () => {
+    const ask = (answers: unknown, prompt = "Which protocol resolves names?") =>
+      shapeQuestion({ type: "open", prompt, answers });
+    expect(ask([])).toBeNull();
+    expect(ask("DNS")).toBeNull();
+    expect(ask(["It is the protocol that resolves a domain name into an address"])).toBeNull();
+    // The prompt spells out the answer.
+    expect(ask(["protocol"])).toBeNull();
+    expect(ask(["Backpropagation"], "What does backpropagation compute?")).toBeNull();
   });
 
   it("trims text and keeps the source", () => {
@@ -110,7 +142,18 @@ describe("generateOffline", () => {
     questions.forEach(assertPlayable);
     expect(questions.every((q) => q.source?.deck === "Réseaux")).toBe(true);
     // French course, French wording.
-    expect(questions.some((q) => /Complète|Vrai ou faux|Quel terme|Dans quelle partie/.test(q.prompt))).toBe(true);
+    expect(questions.some((q) => /Complète|Quel mot manque|Quel terme|Dans quelle partie/.test(q.prompt))).toBe(true);
+  });
+
+  it("asks mostly typed questions, with picked ones as the minority", () => {
+    const questions = generateOffline([deck], 12, mulberry32(11));
+    const typed = questions.filter((q) => q.type === "open");
+    expect(typed.length).toBeGreaterThan(questions.length / 2);
+    expect(typed.length).toBeLessThan(questions.length);
+    // A blank is answered by the word taken out of the sentence.
+    const blank = typed.find((q) => q.prompt.includes("_____"));
+    expect(blank).toBeDefined();
+    expect(blank?.explanation.toLowerCase()).toContain(blank?.accept[0].toLowerCase());
   });
 
   it("is reproducible for a given seed", () => {
@@ -125,16 +168,40 @@ describe("generateOffline", () => {
   });
 });
 
-describe("sample deck", () => {
-  it("is playable in both languages with matching answers", () => {
-    const fr = sampleQuestions("fr", mulberry32(1));
-    const en = sampleQuestions("en", mulberry32(1));
-    expect(fr.length).toBe(en.length);
-    expect(fr.length).toBeGreaterThanOrEqual(15);
+describe("starter packs", () => {
+  it.each(STARTERS.map((starter) => [starter.id, starter] as const))("%s is playable in both languages", (id, info) => {
+    const fr = starterQuestions(id, "fr", mulberry32(1));
+    const en = starterQuestions(id, "en", mulberry32(1));
+    // Nothing was dropped by validation, and the picker shows the real count.
+    expect(fr).toHaveLength(info.count);
+    expect(en).toHaveLength(info.count);
     fr.forEach(assertPlayable);
     en.forEach(assertPlayable);
-    // Same seed, same shuffle: the right option sits at the same place in both.
-    expect(fr.map((q) => q.answer)).toEqual(en.map((q) => q.answer));
+    expect(fr.map((q) => q.type)).toEqual(en.map((q) => q.type));
+    expect(starterDeck(id, "fr")).toEqual({ name: info.name.fr, slides: 0 });
+  });
+
+  it("asks mostly typed questions and keeps multiple choice for the hard ones", () => {
+    for (const { id } of STARTERS) {
+      const questions = starterQuestions(id, "en");
+      const typed = questions.filter((q) => q.type === "open").length;
+      expect(typed / questions.length).toBeGreaterThanOrEqual(0.7);
+      expect(questions.some((q) => q.type === "mcq")).toBe(true);
+      expect(questions.some((q) => q.type === "tf")).toBe(false);
+    }
+  });
+
+  it("accepts the answer in the other language", () => {
+    const fr = starterQuestions("ml", "fr").find((q) => q.prompt.includes("excellent à l'entraînement"));
+    expect(fr?.accept[0]).toBe("surapprentissage");
+    expect(judge("Overfitting", fr?.accept ?? []).verdict).toBe("correct");
+    expect(judge("sur apprentisage", fr?.accept ?? []).verdict).toBe("correct");
+    expect(judge("sous-apprentissage", fr?.accept ?? []).verdict).toBe("wrong");
+
+    const en = starterQuestions("algorithms", "en").find((q) => q.prompt.includes("last in, first out"));
+    expect(en?.accept[0]).toBe("stack");
+    expect(judge("pile", en?.accept ?? []).verdict).toBe("correct");
+    expect(judge("file", en?.accept ?? []).verdict).toBe("wrong");
   });
 });
 
@@ -145,6 +212,7 @@ describe("pickQuestions", () => {
     prompt: `Question number ${i}?`,
     options: ["a", "b", "c", "d"],
     answer: 0,
+    accept: [],
     explanation: "",
     source: null,
   }));
@@ -155,6 +223,21 @@ describe("pickQuestions", () => {
     expect(picked).toHaveLength(6);
     expect(picked.filter((q) => !seen.has(q.id))).toHaveLength(4);
     expect(new Set(picked.map((q) => q.id)).size).toBe(6);
+  });
+
+  it("keeps the mix of the pool: mostly typed, always a few to pick", () => {
+    const mixed: Question[] = pool.map((q, i) =>
+      i < 9 ? { ...q, type: "open", options: [], answer: -1, accept: [`answer ${i}`] } : q,
+    );
+    for (let seed = 1; seed <= 30; seed++) {
+      const five = pickQuestions(mixed, 5, new Set(), mulberry32(seed));
+      expect(five.filter((q) => q.type === "mcq")).toHaveLength(1);
+      const eight = pickQuestions(mixed, 8, new Set(), mulberry32(seed));
+      expect(eight.filter((q) => q.type === "mcq")).toHaveLength(2);
+    }
+    // Asking for the whole pool returns the whole pool.
+    expect(new Set(pickQuestions(mixed, 12).map((q) => q.id)).size).toBe(12);
+    expect(pickQuestions(mixed.slice(0, 9), 5).every((q) => q.type === "open")).toBe(true);
   });
 
   it("never returns more than the pool holds", () => {
