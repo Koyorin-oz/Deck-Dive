@@ -1,8 +1,6 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
-import { JoinDialog } from "@/components/home/join-dialog";
 import { Sprite } from "@/components/sea/sprite";
 import { useScene } from "@/hooks/use-scene";
 import type { MessageKey } from "@/lib/i18n/messages";
@@ -13,7 +11,6 @@ const RULES: MessageKey[] = ["home.how.1", "home.how.2", "home.how.3", "home.how
 /** One fixed screen: the title in the sky, the way in under the boat. */
 export function Landing() {
   const { t } = useI18n();
-  const [joining, setJoining] = useState(false);
   useScene({ waterline: "55vh", depth: 0 });
 
   return (
@@ -43,10 +40,10 @@ export function Landing() {
             </ol>
           </details>
 
-          <button
-            type="button"
+          <Link
+            href="/party"
+            data-testid="home-party"
             className="group relative flex w-full max-w-[440px] cursor-pointer items-center gap-3 bg-shallow/95 px-3 py-4 text-left outline-none shadow-[0_0_0_2px_var(--color-abyss),0_0_0_4px_var(--color-lumen),0_0_18px_rgb(77_227_255/0.25)] transition-shadow hover:shadow-[0_0_0_2px_var(--color-abyss),0_0_0_4px_var(--color-coral),0_0_18px_rgb(255_93_143/0.3)] focus-visible:shadow-[0_0_0_2px_var(--color-abyss),0_0_0_4px_var(--color-coral),0_0_18px_rgb(255_93_143/0.3)]"
-            onClick={() => setJoining(true)}
           >
             <span className="absolute -top-2.5 left-3 bg-lumen px-2 font-display text-sm leading-[18px] tracking-[0.18em] text-shallow uppercase">
               {t("home.party.tag")}
@@ -59,7 +56,7 @@ export function Landing() {
               <span className="size-1.5 bg-lumen" />
               {t("home.party.sub")}
             </span>
-          </button>
+          </Link>
 
           <Link href="/new" className="ring-button animate-float mt-2 h-[66px] w-full text-[28px] whitespace-nowrap max-sm:gap-2 max-sm:text-xl max-sm:tracking-[0.08em]">
             <span aria-hidden>▼</span>
@@ -81,7 +78,6 @@ export function Landing() {
         </div>
       </div>
 
-      <JoinDialog open={joining} onOpenChange={setJoining} />
     </div>
   );
 }

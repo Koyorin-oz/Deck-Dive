@@ -50,6 +50,11 @@ export const sfx = {
     tone(165, 0.14, 0.26, "sawtooth", 0.04);
   },
   join: () => tone(740, 0, 0.08, "triangle", 0.06),
+  pop: () => {
+    tone(196, 0, 0.12, "sawtooth", 0.06);
+    tone(98, 0.08, 0.34, "sawtooth", 0.06);
+    tone(62, 0.2, 0.4, "square", 0.04);
+  },
   win: () => {
     [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.13, 0.2));
     tone(1319, 0.55, 0.5, "triangle", 0.07);

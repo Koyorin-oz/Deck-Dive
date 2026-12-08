@@ -53,6 +53,8 @@ export function useRoom(code: string): RoomHandle {
     const schedule = () => {
       const current = latest.current;
       let delay = current ? POLL_MS[current.phase] : 1000;
+      // A lantern changes hands at any moment: a party asks more often.
+      if (current?.mode === "party" && current.phase === "question") delay = 650;
       if (current?.phaseEndsAt) {
         const untilDeadline = current.phaseEndsAt - (Date.now() + offsetRef.current);
         // Past the deadline the room is waiting on a poll to move on: ask again soon.

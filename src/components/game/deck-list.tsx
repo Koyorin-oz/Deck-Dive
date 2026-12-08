@@ -26,7 +26,9 @@ export function DeckList({ state }: { state: PublicState }) {
         ))}
       </ul>
       <p className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-display text-base tracking-[0.06em] text-drift">
-        {t("lobby.settings", { count: state.questionCount, seconds: state.secondsPerQuestion })}
+        {state.party
+          ? t("party.settings", { lives: state.party.lives, seconds: state.secondsPerQuestion })
+          : t("lobby.settings", { count: state.questionCount, seconds: state.secondsPerQuestion })}
         <span className="border border-gold/40 bg-gold/10 px-2 leading-[22px] text-gold">{t(`gen.${state.generator}`)}</span>
       </p>
     </div>

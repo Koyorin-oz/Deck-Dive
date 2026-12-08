@@ -3,7 +3,9 @@
 import type {
   AvatarId,
   DeckText,
+  GameMode,
   Generator,
+  PublicRoom,
   PublicState,
   ReviewPayload,
   RoomCredentials,
@@ -39,6 +41,9 @@ export function errorKey(error: unknown): MessageKey {
     not_player: "error.not_player",
     too_late: "error.too_late",
     no_database: "error.no_database",
+    need_players: "error.need_players",
+    not_your_turn: "error.not_your_turn",
+    slow_down: "error.slow_down",
   };
   return known[code] ?? "error.generic";
 }
@@ -76,6 +81,9 @@ export interface CreateBody {
   lang: Locale;
   starters?: StarterId[];
   decks?: DeckText[];
+  mode?: GameMode;
+  lives?: number;
+  isPublic?: boolean;
 }
 
 export interface Created extends RoomCredentials {
@@ -104,6 +112,12 @@ export const api = {
       token,
       body: { qIndex, ...submission },
     }),
+  /** Party only: shows the room what the lantern's holder is typing. */
+  draft: (code: string, token: string, qIndex: number, text: string) =>
+    request<{ ok: true }>(`/api/rooms/${code}/draft`, { method: "POST", token, body: { qIndex, text } }),
+  chat: (code: string, token: string, text: string) =>
+    request<PublicState>(`/api/rooms/${code}/chat`, { method: "POST", token, body: { text } }),
+  publicRooms: (signal?: AbortSignal) => request<{ rooms: PublicRoom[] }>("/api/public-rooms", { signal }),
   review: (code: string, token: string) => request<ReviewPayload>(`/api/rooms/${code}/review`, { token }),
   rematch: (code: string, token: string) =>
     request<RoomCredentials>(`/api/rooms/${code}/rematch`, { method: "POST", token }),

@@ -8,8 +8,18 @@ import { cn } from "@/lib/utils";
 const LETTERS = ["A", "B", "C", "D"];
 
 /** One question of the dive: what was asked, what you picked, what was right and why. */
-export function QuestionCard({ item, playerCount }: { item: ReviewItem; playerCount: number }) {
+export function QuestionCard({
+  item,
+  playerCount,
+  party = false,
+}: {
+  item: ReviewItem;
+  playerCount: number;
+  /** A Lantern Party: one diver per question, so there is no class average to show. */
+  party?: boolean;
+}) {
   const { t } = useI18n();
+  const theirs = item.askedTo !== null;
   return (
     <article className="panel flex break-inside-avoid flex-col gap-4 p-5 sm:p-6" data-correct={item.correct}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -24,11 +34,16 @@ export function QuestionCard({ item, playerCount }: { item: ReviewItem; playerCo
         <span className="font-display text-xl tracking-[0.14em] text-drift uppercase">
           {t("review.question", { n: item.index + 1 })}
         </span>
+        {item.askedTo !== null && (
+          <span className="border border-gold/40 bg-gold/10 px-2 font-display text-base leading-[22px] tracking-[0.08em] text-gold uppercase">
+            {t("review.askedTo", { name: item.askedTo })}
+          </span>
+        )}
         <span className="ml-auto flex items-baseline gap-3 font-display text-xl tabular-nums">
           {item.elapsedMs !== null && (
             <span className="text-drift">{t("review.time", { s: (item.elapsedMs / 1000).toFixed(1) })}</span>
           )}
-          {item.correct && <span className="text-gold">{t("review.points", { n: item.points })}</span>}
+          {item.correct && item.points > 0 && <span className="text-gold">{t("review.points", { n: item.points })}</span>}
         </span>
       </header>
 
@@ -45,7 +60,7 @@ export function QuestionCard({ item, playerCount }: { item: ReviewItem; playerCo
             )}
           >
             <span className={cn("font-display text-base tracking-wide uppercase", item.correct ? "text-kelp" : "text-coral")}>
-              {t("review.yours")}
+              {t(theirs ? "review.theirs" : "review.yours")}
             </span>
             <span className={cn("font-display text-2xl leading-tight break-words text-foam", !item.correct && item.text && "line-through decoration-coral")}>
               {item.text ?? t(item.elapsedMs === null ? "review.noAnswer" : "review.typedNone")}
@@ -95,7 +110,9 @@ export function QuestionCard({ item, playerCount }: { item: ReviewItem; playerCo
                 </span>
                 <span className="flex shrink-0 flex-col items-end font-display text-base leading-tight tracking-wide uppercase">
                   {right && <span className="text-kelp">{t("review.correct")}</span>}
-                  {picked && <span className={right ? "text-kelp" : "text-coral"}>{t("review.yours")}</span>}
+                  {picked && (
+                    <span className={right ? "text-kelp" : "text-coral"}>{t(theirs ? "review.theirs" : "review.yours")}</span>
+                  )}
                 </span>
               </li>
             );
@@ -119,7 +136,7 @@ export function QuestionCard({ item, playerCount }: { item: ReviewItem; playerCo
               ? t("reveal.source", { deck: item.source.deck, slide: item.source.slide })
               : item.source.deck)}
         </span>
-        {playerCount > 1 && <span>{t("review.class", { pct: Math.round(item.successRate * 100) })}</span>}
+        {playerCount > 1 && !party && <span>{t("review.class", { pct: Math.round(item.successRate * 100) })}</span>}
       </footer>
     </article>
   );

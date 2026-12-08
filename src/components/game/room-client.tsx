@@ -7,6 +7,7 @@ import { Dive } from "@/components/game/dive";
 import { Finale } from "@/components/game/finale";
 import { JoinGate } from "@/components/game/join-gate";
 import { Lobby } from "@/components/game/lobby";
+import { PartyRoom } from "@/components/game/party-room";
 import { Countdown } from "@/components/game/countdown";
 import { Notice } from "@/components/site/notice";
 import { Sprite } from "@/components/sea/sprite";
@@ -27,10 +28,15 @@ export function RoomClient() {
 
   const me = state?.players.find((p) => p.id === state.you?.id);
   const phase = state?.phase;
-  const diving = phase === "countdown" || phase === "question" || phase === "reveal";
+  const party = state?.mode === "party";
+  const seated = state?.you != null;
+  const diving = !party && (phase === "countdown" || phase === "question" || phase === "reveal");
   const depth = me?.depth ?? 0;
   useScene(
-    diving
+    // A party never leaves the reef it gathered in.
+    party && phase !== "lobby"
+      ? { waterline: "-45vh", depth: phase === "finished" ? 0.3 : 0.2, reef: true, hud: seated }
+      : diving
       ? {
           // The camera follows the diver down: the boat is out of sight a few hundred metres in.
           // Each result is read a little lower than the question it answers.
@@ -52,8 +58,11 @@ export function RoomClient() {
     if (!before) return;
     if (state.phase === "lobby" && state.players.length > before.players) sfx.join();
     if (before.phase === state.phase) return;
+    // A new screen starts at its top, wherever the last one was scrolled to.
+    window.scrollTo({ top: 0 });
     if (state.phase === "question") sfx.go();
     if (state.phase === "reveal" && me?.last) (me.last.correct ? sfx.correct : sfx.wrong)();
+    if (state.phase === "reveal" && state.mode === "party") sfx.pop();
     if (state.phase === "finished") sfx.win();
   }, [state, me]);
 
@@ -100,6 +109,8 @@ export function RoomClient() {
       );
   } else if (state.phase === "lobby") {
     screen = <Lobby code={code} state={state} token={credentials.token} apply={room.apply} />;
+  } else if (state.mode === "party") {
+    screen = <PartyRoom code={code} state={state} token={credentials.token} offset={room.offset} apply={room.apply} />;
   } else if (state.phase === "countdown") {
     screen = <Countdown state={state} offset={room.offset} />;
   } else if (state.phase === "finished") {

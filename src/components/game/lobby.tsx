@@ -3,11 +3,14 @@
 import { useState, useSyncExternalStore } from "react";
 import { CheckIcon, LinkIcon } from "lucide-react";
 import { toast } from "sonner";
+import { Chat } from "@/components/game/chat";
 import { DeckList } from "@/components/game/deck-list";
 import { QrCode } from "@/components/game/qr";
+import { INNER_RING, perches, Rock } from "@/components/game/ring";
 import { Sprite } from "@/components/sea/sprite";
 import { api, errorKey } from "@/lib/client/api";
-import type { PublicPlayer, PublicState } from "@/lib/game/types";
+import { MIN_PARTY_PLAYERS } from "@/lib/game/constants";
+import type { PublicState } from "@/lib/game/types";
 import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
 
@@ -19,51 +22,6 @@ interface LobbyProps {
 }
 
 const noop = () => () => {};
-
-/** How many divers the inner ring holds before a second one opens around it. */
-const INNER_RING = 12;
-
-/**
- * Where each diver sits around the sleeping mascot, in percent of the arena.
- * You are always at the bottom, facing the room.
- */
-function perches(players: PublicPlayer[], youId: string | null): Map<string, { x: number; y: number }> {
-  const at = Math.max(0, players.findIndex((p) => p.id === youId));
-  const ordered = [...players.slice(at), ...players.slice(0, at)];
-  const inner = ordered.slice(0, INNER_RING);
-  const outer = ordered.slice(INNER_RING);
-  const seats = new Map<string, { x: number; y: number }>();
-  const place = (ring: PublicPlayer[], rx: number, ry: number, turn: number) => {
-    ring.forEach((player, index) => {
-      const angle = Math.PI / 2 + turn + (index / ring.length) * Math.PI * 2;
-      seats.set(player.id, { x: 50 + Math.cos(angle) * rx, y: 50 + Math.sin(angle) * ry });
-    });
-  };
-  place(inner, outer.length > 0 ? 25 : 36, outer.length > 0 ? 24 : 36, 0);
-  place(outer, 45, 44, Math.PI / Math.max(1, outer.length));
-  return seats;
-}
-
-/** The rock a diver waits on. */
-function Rock({ wide }: { wide: boolean }) {
-  return (
-    <svg
-      aria-hidden
-      width={wide ? 64 : 48}
-      height={wide ? 28 : 21}
-      viewBox="0 0 16 7"
-      shapeRendering="crispEdges"
-      className="-mt-2"
-    >
-      <rect x="3" y="0" width="10" height="1" fill="#1b3050" />
-      <rect x="1" y="1" width="14" height="2" fill="#16284a" />
-      <rect x="0" y="3" width="16" height="2" fill="#101d38" />
-      <rect x="1" y="5" width="14" height="1" fill="#0b1630" />
-      <rect x="3" y="6" width="10" height="1" fill="#081127" />
-      <rect x="4" y="1" width="5" height="1" fill="#27416b" />
-    </svg>
-  );
-}
 
 export function Lobby({ code, state, token, apply }: LobbyProps) {
   const { t } = useI18n();
@@ -81,6 +39,8 @@ export function Lobby({ code, state, token, apply }: LobbyProps) {
   const host = state.players.find((p) => p.isHost);
   const seats = perches(state.players, youId);
   const crowded = state.players.length > INNER_RING;
+  const party = state.mode === "party";
+  const short = party && state.players.length < MIN_PARTY_PLAYERS;
 
   async function start() {
     setStarting(true);
@@ -112,7 +72,7 @@ export function Lobby({ code, state, token, apply }: LobbyProps) {
             <p className="glow-lumen mt-1 font-display text-[32px] leading-none tracking-[0.08em] text-lumen">{code}</p>
           </div>
           <p className="pt-4 font-display text-xs leading-none tracking-[0.3em] text-drift uppercase">
-            {t("lobby.ring")}
+            {party ? t("mode.party") : t("lobby.ring")}
           </p>
           <div className="pod min-w-[86px] px-3 pt-1.5 pb-2 text-right">
             <p className="font-display text-xs leading-none tracking-[0.3em] text-drift uppercase">{t("hud.ready")}</p>
@@ -132,9 +92,13 @@ export function Lobby({ code, state, token, apply }: LobbyProps) {
             </p>
             <p className="font-display text-lg leading-snug tracking-[0.08em] text-drift">
               {isHost
-                ? state.players.length === 1
-                  ? t("lobby.alone")
-                  : t("lobby.share")
+                ? short
+                  ? t("party.need")
+                  : party
+                    ? t("party.share")
+                    : state.players.length === 1
+                      ? t("lobby.alone")
+                      : t("lobby.share")
                 : t("lobby.waitingFor", { name: host?.name ?? "…" })}
             </p>
           </header>
@@ -191,12 +155,13 @@ export function Lobby({ code, state, token, apply }: LobbyProps) {
             {isHost ? (
               <button
                 type="button"
-                disabled={starting}
+                disabled={starting || short}
+                data-testid="start-game"
                 className="ring-button h-[66px] w-full text-[26px] whitespace-nowrap disabled:pointer-events-none disabled:opacity-50 max-sm:text-xl max-sm:tracking-[0.08em]"
                 onClick={() => void start()}
               >
                 <span aria-hidden>▼</span>
-                {t("lobby.start")}
+                {t(party ? "party.start" : "lobby.start")}
                 <span aria-hidden>▼</span>
               </button>
             ) : (
@@ -219,11 +184,18 @@ export function Lobby({ code, state, token, apply }: LobbyProps) {
         <aside className="flex flex-col gap-7 px-1 lg:pt-2">
           <section className="panel flex flex-col gap-3 p-4">
             <h2 className="pane-title">{t("lobby.code")}</h2>
-            <p
-              data-testid="room-code"
-              className="glow-lumen font-display text-6xl leading-none tracking-[0.14em] text-lumen"
-            >
-              {code}
+            <p className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+              <span
+                data-testid="room-code"
+                className="glow-lumen font-display text-6xl leading-none tracking-[0.14em] text-lumen"
+              >
+                {code}
+              </span>
+              {state.isPublic && (
+                <span className="mb-1 border border-gold/40 bg-gold/10 px-2 font-display text-base leading-[22px] tracking-[0.1em] text-gold uppercase">
+                  {t("lobby.public")}
+                </span>
+              )}
             </p>
             {origin !== "" && (
               <p className="truncate font-display text-base tracking-[0.06em] text-drift">
@@ -238,6 +210,7 @@ export function Lobby({ code, state, token, apply }: LobbyProps) {
               </button>
             </div>
           </section>
+          <Chat code={code} token={token} state={state} apply={apply} />
           <section className="panel p-4">
             <DeckList state={state} />
           </section>

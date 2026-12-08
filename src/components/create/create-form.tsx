@@ -17,13 +17,17 @@ import { useScene } from "@/hooks/use-scene";
 import { api, credentialsStore, errorKey } from "@/lib/client/api";
 import { sfx } from "@/lib/client/sound";
 import {
+  DEFAULT_PARTY_LIVES,
   DEFAULT_QUESTION_COUNT,
   DEFAULT_SECONDS,
   MAX_DECKS,
+  MAX_PARTY_PLAYERS,
   MAX_TOTAL_CHARS,
+  PARTY_LIVES,
   QUESTION_COUNTS,
   SECONDS_OPTIONS,
 } from "@/lib/game/constants";
+import type { GameMode } from "@/lib/game/types";
 import { useI18n } from "@/lib/i18n/provider";
 import { fitDecks } from "@/lib/pptx/fit";
 import { STARTERS, type StarterId } from "@/lib/questions/starters/catalog";
@@ -52,6 +56,11 @@ export function CreateForm() {
   const [chosen, setSource] = useState<QuestionSource | null>(null);
   const hash = useSyncExternalStore(subscribeToHash, readHash, () => "");
   const source: QuestionSource = chosen ?? (hash === "#starters" ? "starters" : "decks");
+  const [chosenMode, setMode] = useState<GameMode | null>(null);
+  const mode: GameMode = chosenMode ?? (hash === "#party" ? "party" : "classic");
+  const party = mode === "party";
+  const [lives, setLives] = useState<number>(DEFAULT_PARTY_LIVES);
+  const [isPublic, setPublic] = useState(false);
   const [questionCount, setQuestionCount] = useState<number>(DEFAULT_QUESTION_COUNT);
   const [seconds, setSeconds] = useState<number>(DEFAULT_SECONDS);
   const [config, setConfig] = useState<{ ai: boolean; provider: string | null } | null>(null);
@@ -104,6 +113,9 @@ export function CreateForm() {
         questionCount,
         secondsPerQuestion: seconds,
         lang: locale,
+        mode,
+        lives,
+        isPublic: isPublic && !solo,
         ...(source === "starters"
           ? { starters }
           : { decks: fitDecks(decks.map((d) => d.deck), Math.floor(MAX_TOTAL_CHARS * 0.95)) }),
@@ -153,23 +165,66 @@ export function CreateForm() {
           <section className="panel flex flex-col gap-4 p-5">
             <h2 className="pane-title">{t("create.step.settings")}</h2>
             <div className="flex flex-col gap-2">
-              <Label id="question-count">{t("create.questions")}</Label>
-              <ToggleGroup
-                aria-labelledby="question-count"
-                value={[String(questionCount)]}
-                onValueChange={(value) => {
-                  if (value[0]) setQuestionCount(Number(value[0]));
-                }}
-              >
-                {QUESTION_COUNTS.map((count) => (
-                  <ToggleGroupItem key={count} value={String(count)}>
-                    {count}
-                  </ToggleGroupItem>
+              <Label id="game-mode">{t("mode.label")}</Label>
+              <div role="group" aria-labelledby="game-mode" className="flex gap-2">
+                {(["classic", "party"] as const).map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={mode === id}
+                    data-testid={`mode-${id}`}
+                    disabled={pending}
+                    onClick={() => setMode(id)}
+                    className={cn(
+                      TAB,
+                      mode === id
+                        ? "border-lumen bg-lumen/12 text-lumen shadow-[0_0_12px_rgb(77_227_255/0.3)]"
+                        : "border-line bg-[rgb(11_21_38/0.85)] text-drift hover:border-lumen hover:text-foam focus-visible:border-lumen focus-visible:text-foam",
+                    )}
+                  >
+                    {t(`mode.${id}`)}
+                  </button>
                 ))}
-              </ToggleGroup>
+              </div>
+              <p className="font-display text-base leading-snug text-drift">{t(`mode.${mode}.sub`)}</p>
             </div>
+            {party ? (
+              <div className="flex flex-col gap-2">
+                <Label id="party-lives">{t("create.lives")}</Label>
+                <ToggleGroup
+                  aria-labelledby="party-lives"
+                  value={[String(lives)]}
+                  onValueChange={(value) => {
+                    if (value[0]) setLives(Number(value[0]));
+                  }}
+                >
+                  {PARTY_LIVES.map((count) => (
+                    <ToggleGroupItem key={count} value={String(count)}>
+                      {count}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <Label id="question-count">{t("create.questions")}</Label>
+                <ToggleGroup
+                  aria-labelledby="question-count"
+                  value={[String(questionCount)]}
+                  onValueChange={(value) => {
+                    if (value[0]) setQuestionCount(Number(value[0]));
+                  }}
+                >
+                  {QUESTION_COUNTS.map((count) => (
+                    <ToggleGroupItem key={count} value={String(count)}>
+                      {count}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </div>
+            )}
             <div className="flex flex-col gap-2">
-              <Label id="question-seconds">{t("create.seconds")}</Label>
+              <Label id="question-seconds">{t(party ? "create.fuse" : "create.seconds")}</Label>
               <ToggleGroup
                 aria-labelledby="question-seconds"
                 value={[String(seconds)]}
@@ -184,6 +239,30 @@ export function CreateForm() {
                 ))}
               </ToggleGroup>
             </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isPublic}
+              data-testid="public-toggle"
+              disabled={pending}
+              onClick={() => setPublic((value) => !value)}
+              className="group flex cursor-pointer items-center gap-3 text-left outline-none"
+            >
+              <span
+                className={cn(
+                  "flex size-6 shrink-0 items-center justify-center border transition-[background-color,border-color,box-shadow] group-hover:border-lumen group-focus-visible:border-lumen",
+                  isPublic ? "border-lumen bg-lumen text-abyss shadow-[0_0_10px_rgb(77_227_255/0.4)]" : "border-line",
+                )}
+              >
+                {isPublic && <CheckIcon className="size-4" />}
+              </span>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="font-display text-xl leading-none tracking-[0.1em] text-foam uppercase">
+                  {t("create.public")}
+                </span>
+                <span className="font-display text-base leading-tight text-drift">{t("create.public.sub")}</span>
+              </span>
+            </button>
           </section>
         </div>
 
@@ -287,21 +366,25 @@ export function CreateForm() {
               className="ring-button h-[60px] w-full text-2xl disabled:pointer-events-none disabled:opacity-50"
             >
               <span aria-hidden>▼</span>
-              {t("create.submit")}
+              {t(party ? "create.submit.party" : "create.submit")}
               <span aria-hidden>▼</span>
             </button>
-            <Button
-              type="button"
-              variant="gold"
-              size="lg"
-              disabled={pending}
-              data-testid="create-solo"
-              className="w-full"
-              onClick={() => void submit(true)}
-            >
-              {t("create.solo")}
-            </Button>
-            <p className="text-center font-display text-lg leading-snug text-drift">{t("create.modes")}</p>
+            {!party && (
+              <Button
+                type="button"
+                variant="gold"
+                size="lg"
+                disabled={pending}
+                data-testid="create-solo"
+                className="w-full"
+                onClick={() => void submit(true)}
+              >
+                {t("create.solo")}
+              </Button>
+            )}
+            <p className="text-center font-display text-lg leading-snug text-drift">
+              {party ? t("create.modes.party", { max: MAX_PARTY_PLAYERS }) : t("create.modes")}
+            </p>
           </div>
         </div>
       </div>

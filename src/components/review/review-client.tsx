@@ -32,11 +32,11 @@ function Tile({ label, value, detail, accent }: { label: string; value: string; 
   );
 }
 
-function Cards({ items, playerCount }: { items: ReviewItem[]; playerCount: number }) {
+function Cards({ items, playerCount, party }: { items: ReviewItem[]; playerCount: number; party: boolean }) {
   return (
     <div className="flex flex-col gap-4">
       {items.map((item) => (
-        <QuestionCard key={item.index} item={item} playerCount={playerCount} />
+        <QuestionCard key={item.index} item={item} playerCount={playerCount} party={party} />
       ))}
     </div>
   );
@@ -139,6 +139,8 @@ export function ReviewClient() {
   const wrong = review.items.filter((item) => !item.correct);
   const right = review.items.filter((item) => item.correct);
   const solo = review.playerCount === 1;
+  const party = review.mode === "party";
+  const mine = review.items.filter((item) => item.askedTo === null).length;
   const finished = review.finishedAt
     ? new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(review.finishedAt))
     : null;
@@ -175,19 +177,31 @@ export function ReviewClient() {
           detail={solo ? t("review.solo") : undefined}
           accent="text-foam"
         />
-        <Tile label={t("review.score")} value={n(review.score)} accent="text-gold" />
-        <Tile label={t("review.depth")} value={`${n(review.depth)} m`} accent="text-lumen" />
-        <Tile
-          label={t("review.accuracy")}
-          value={`${review.correctCount}/${review.questionCount}`}
-          detail={`${Math.round((review.correctCount / Math.max(1, review.questionCount)) * 100)} %`}
-          accent="text-kelp"
-        />
+        {party ? (
+          <>
+            <Tile label={t("review.mode")} value={t("mode.party")} accent="text-gold" />
+            <Tile label={t("review.asked")} value={n(review.questionCount)} accent="text-lumen" />
+            <Tile label={t("review.rights")} value={`${review.correctCount}/${mine}`} accent="text-kelp" />
+          </>
+        ) : (
+          <>
+            <Tile label={t("review.score")} value={n(review.score)} accent="text-gold" />
+            <Tile label={t("review.depth")} value={`${n(review.depth)} m`} accent="text-lumen" />
+            <Tile
+              label={t("review.accuracy")}
+              value={`${review.correctCount}/${review.questionCount}`}
+              detail={`${Math.round((review.correctCount / Math.max(1, review.questionCount)) * 100)} %`}
+              accent="text-kelp"
+            />
+          </>
+        )}
       </div>
 
       {!solo && review.winner && (
         <p className="font-display text-2xl text-drift">
-          {t("review.winner", { name: review.winner.name, m: n(review.winner.depth) })}
+          {party
+            ? t("review.winner.party", { name: review.winner.name })
+            : t("review.winner", { name: review.winner.name, m: n(review.winner.depth) })}
         </p>
       )}
 
@@ -216,7 +230,7 @@ export function ReviewClient() {
         </TabsList>
         <TabsContent value="wrong">
           {wrong.length > 0 ? (
-            <Cards items={wrong} playerCount={review.playerCount} />
+            <Cards items={wrong} playerCount={review.playerCount} party={party} />
           ) : (
             <div className="panel flex flex-col items-center gap-2 px-5 py-10 text-center">
               <Sprite id="angler" size={72} className="animate-bob" />
@@ -227,13 +241,13 @@ export function ReviewClient() {
         </TabsContent>
         <TabsContent value="right">
           {right.length > 0 ? (
-            <Cards items={right} playerCount={review.playerCount} />
+            <Cards items={right} playerCount={review.playerCount} party={party} />
           ) : (
             <p className="panel px-5 py-8 text-center font-display text-2xl text-drift">{t("review.empty.right")}</p>
           )}
         </TabsContent>
         <TabsContent value="all">
-          <Cards items={review.items} playerCount={review.playerCount} />
+          <Cards items={review.items} playerCount={review.playerCount} party={party} />
         </TabsContent>
       </Tabs>
 

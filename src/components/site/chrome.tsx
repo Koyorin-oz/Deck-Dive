@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import { MenuIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
-import { JoinDialog } from "@/components/home/join-dialog";
 import { Sprite } from "@/components/sea/sprite";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useLocalStore } from "@/lib/client/local-store";
@@ -19,6 +18,7 @@ const TILES: { href: string; title: MessageKey; sub: MessageKey; creature: Avata
   { href: "/", title: "menu.home", sub: "menu.home.sub", creature: "turtle" },
   { href: "/new", title: "menu.new", sub: "menu.new.sub", creature: "angler", source: "decks" },
   { href: "/new#starters", title: "menu.starters", sub: "menu.starters.sub", creature: "star", source: "starters" },
+  { href: "/party", title: "menu.join", sub: "menu.join.sub", creature: "jelly" },
 ];
 
 /** The buttons in the corners of every screen: the menu on the left, sound and language on the right. */
@@ -26,7 +26,6 @@ export function Chrome() {
   const { locale, setLocale, t } = useI18n();
   const muted = useLocalStore(soundStore) === false;
   const [open, setOpen] = useState(false);
-  const [joining, setJoining] = useState(false);
   const tile = "ghost-button flex-col !items-start !gap-1 px-3 py-3 text-left !tracking-[0.1em]";
 
   return (
@@ -82,20 +81,6 @@ export function Chrome() {
                 </span>
               </Link>
             ))}
-            <button
-              type="button"
-              className={tile}
-              onClick={() => {
-                setOpen(false);
-                setJoining(true);
-              }}
-            >
-              <Sprite id="jelly" size={28} />
-              <span className="font-display text-xl leading-none text-foam">{t("menu.join")}</span>
-              <span className="font-display text-base leading-tight tracking-normal text-drift normal-case">
-                {t("menu.join.sub")}
-              </span>
-            </button>
           </nav>
           <div className="flex flex-col gap-2">
             <button
@@ -118,7 +103,6 @@ export function Chrome() {
           <p className="text-center font-display text-lg tracking-[0.2em] text-drift">{t("menu.footer")}</p>
         </DialogContent>
       </Dialog>
-      <JoinDialog open={joining} onOpenChange={setJoining} />
     </>
   );
 }
