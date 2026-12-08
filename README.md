@@ -27,9 +27,9 @@
 
 <br />
 
-<img src="docs/demo.gif" alt="A four-player dive: starter pack, lobby, a typed question, a multiple-choice question, the podium and a revision sheet" width="880" />
+<img src="docs/demo.gif" alt="A four-player dive: starter pack, lobby, a typed question, a multiple-choice question, the ranking and a revision sheet" width="880" />
 
-<sub>A four-player dive on a starter pack: a typed answer with a typo, a hard multiple-choice question, the podium and a revision sheet.</sub>
+<sub>A four-player dive on a starter pack: a typed answer with a typo, a hard multiple-choice question, the ranking and a revision sheet.</sub>
 
 </div>
 
@@ -83,18 +83,19 @@ Then comes the part that makes it a study tool: **every player gets their own re
 | | Either language counts | Each question accepts synonyms, short forms and the translation: `overfitting` is right on a French course that expects `surapprentissage`. |
 | | Three tries and a hint | A miss tells you if you are close, shows the shape of the answer (`r•••••••`) and lets you try again. Skip when you are stuck. |
 | | Multiple choice for the hard ones | Questions whose answer is a sentence or a piece of reasoning keep four options. |
-| **Play** | Solo or multiplayer | The same game either way: timer, depth, podium, rematch and revision sheet. Solo starts without a waiting room. |
+| **Play** | Solo or multiplayer | The same game either way: timer, depth, ranking, rematch and revision sheet. Solo starts without a waiting room. |
 | | Live multiplayer | Up to 40 divers per room. Join by code, link or QR code. |
 | | Speed scoring | 50 points for a right answer plus up to 50 for speed. The question closes early once everyone has answered. |
-| | Live water column | Every diver's sprite sinks through five ocean zones as the scores move. |
-| | Podium and rematch | Winner, podium and ranking. "Dive again" reuses the decks with questions the room has not seen. |
+| | Speed tiers | A right answer is named after how fast it came: Drifter, Swimmer, Hunter or Abyssal. A miss is "Off course", a timeout "Nothing landed". |
+| | Live depth ruler | Every diver's sprite sinks along the ruler on the edge of the screen, through five ocean zones, as the scores move. |
+| | Ranking and rematch | Winner, score, depth and ranking. "Dive again" reuses the decks with questions the room has not seen. |
 | **Revise** | Personal revision sheet | What you typed or picked, the right answer and every accepted form, the correction, the source deck and slide, and the room's success rate. |
 | | Replay my mistakes | An untimed practice run on the questions you missed, typed again with the same tolerance. |
 | | Print or save as PDF | A print stylesheet turns the sheet into a clean handout. |
 | | Personal link | Open your sheet on another device with a private link. |
 | **Experience** | French and English | Interface in both languages. Questions follow the language of the slides. |
 | | Phone friendly | Built to be played on a phone while the host projects the room. |
-| | Pixel-art deep sea | Eight hand-drawn creatures, chiptune sound effects with a mute switch, keys `1` to `4`, reduced-motion support. |
+| | Pixel-art deep sea | A sky, a boat and a sea that darkens as you sink, seen through scan lines. Eight hand-drawn creatures, chiptune sound effects with a mute switch, keys `1` to `4`, reduced-motion support. |
 
 ### Scoring and depth
 
@@ -285,9 +286,10 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 │   │   └── api/rooms/        create · state · join · start · answer · review · rematch
 │   ├── components/
 │   │   ├── create/           Dropzone, starter picker, settings, player fields
-│   │   ├── game/             Lobby, dive screen, answer box, depth gauge, finale
+│   │   ├── game/             Lobby, dive screen, answer dock, depth ruler, finale
 │   │   ├── review/           Revision sheet, question cards, practice mode
-│   │   ├── sea/              Pixel sprites and animated backdrop
+│   │   ├── sea/              Pixel sprites and the scene behind every screen (sky, boat, sea, reef)
+│   │   ├── site/             Corner menu, full-screen notices
 │   │   └── ui/               shadcn/ui primitives
 │   ├── hooks/                Room polling, server clock, profile
 │   └── lib/
@@ -314,7 +316,7 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
     <td width="50%"><img src="docs/preview/13-hard-question.png" alt="A hard question in multiple choice" /><p align="center"><sub>A hard one, in multiple choice</sub></p></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/preview/06-finale.png" alt="Finale with the podium" /><p align="center"><sub>The winner</sub></p></td>
+    <td width="50%"><img src="docs/preview/06-finale.png" alt="Finale with the ranking" /><p align="center"><sub>The winner</sub></p></td>
     <td width="50%"><img src="docs/preview/11-practice.png" alt="Practice mode" /><p align="center"><sub>Replay my mistakes</sub></p></td>
   </tr>
 </table>
@@ -331,7 +333,7 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 
 ## Status and roadmap
 
-Working end to end: deck parsing, AI and offline generation, starter packs, typed answers with tolerant grading, solo and multiplayer rooms, scoring, podium, rematch, revision sheets, practice mode and printing. Rooms and their sheets are kept for 7 days.
+Working end to end: deck parsing, AI and offline generation, starter packs, typed answers with tolerant grading, solo and multiplayer rooms, scoring, ranking, rematch, revision sheets, practice mode and printing. Rooms and their sheets are kept for 7 days.
 
 Next ideas:
 
@@ -342,7 +344,7 @@ Next ideas:
 
 ## Acknowledgements
 
-DeckDive is a tribute to [Krillion](https://krillion.io), a deep-sea trivia game. It keeps the "answer fast, dive deeper" loop and points it at your own course material. The name, code, sprites and artwork are original.
+DeckDive is a tribute to [Krillion](https://krillion.io), a deep-sea trivia game. It keeps the "answer fast, dive deeper" loop and points it at your own course material. The screens follow Krillion's layout and feel closely: the title over the boat, the readouts at the top of a dive, the answer dock with its sonar timer, the result card, the ring of divers in the waiting room. The name, code, sprites and artwork are original.
 
 ## License
 
