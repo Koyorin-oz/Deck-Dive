@@ -418,7 +418,9 @@ async function buildDecks(): Promise<{ files: string[]; lines: string[] }> {
 }
 
 async function pptxDive(browser: Browser) {
-  console.log("\n== Solo diver, two generated .pptx ==");
+  // With a key on the server the questions come from the model: their answers are not known here.
+  const { ai } = (await (await fetch(`${BASE}/api/config`)).json()) as { ai: boolean };
+  console.log(`\n== Solo diver, two generated .pptx, ${ai ? "questions written by the model" : "offline questions"} ==`);
   const { files, lines } = await buildDecks();
   const diver: Diver = { name: "Kxyorin", avatarIndex: 6, skill: 1, thinkMs: 500 };
   const page = await open(browser, diver);
@@ -434,6 +436,10 @@ async function pptxDive(browser: Browser) {
 
   await page.locator('[data-testid="create-room"]').click();
   await page.waitForURL(/\/room\/[A-Z]{5}$/, { timeout: 60000 });
+  if (ai) {
+    await page.getByText(/^(Questions IA|AI questions)$/).first().waitFor({ timeout: 10000 });
+    check(true, "the room says its questions were written by the model");
+  }
   await page.locator("button", { hasText: /Lancer la plongée|Start the dive/ }).click();
 
   const random = seeded(3);
@@ -463,8 +469,8 @@ async function pptxDive(browser: Browser) {
     await page.waitForSelector('[data-testid="outcome"]');
     await page.waitForSelector('[data-testid="outcome"]', { state: "detached", timeout: 20000 });
   }
-  check(typedAsked >= 1, `${typedAsked}/5 offline questions were typed`);
-  check(typedRight === typedAsked, "every missing word, typed in capitals, was counted right");
+  check(typedAsked >= 1, `${typedAsked}/5 ${ai ? "AI" : "offline"} questions were typed`);
+  if (!ai) check(typedRight === typedAsked, "every missing word, typed in capitals, was counted right");
   check(new Set(seen).size === 5, "five different questions came out of the slides");
   await page.waitForSelector('[data-testid="finale-title"]');
   await page.getByRole("link", { name: L.review }).click();

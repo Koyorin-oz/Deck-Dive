@@ -235,7 +235,7 @@ GROQ_API_KEY=your-key
 | `npm run dev` | Development server |
 | `npm run build` | Production build, then database migrations when `DATABASE_URL` is set |
 | `npm test` | Unit tests: engine, answer matching, question generation, starter packs, PPTX parsing, AI client |
-| `npm run e2e` | Plays a five-player dive, a `.pptx` dive and a solo dive in Chrome against the dev server. `SHOTS=1` refreshes the screenshots. |
+| `npm run e2e` | Plays a five-player dive, a `.pptx` dive and a solo dive in Chrome against the dev server. `SHOTS=1` refreshes the screenshots. When the server has an AI key, the `.pptx` dive plays questions written by the model. |
 | `npm run demo` | Re-records `docs/demo.gif` (needs ffmpeg) |
 | `npm run lint` / `npm run typecheck` | Static checks |
 
