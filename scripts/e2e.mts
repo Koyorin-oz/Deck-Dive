@@ -8,6 +8,8 @@
  *    to every player's revision sheet and a rematch.
  * 2. A solo dive on two generated .pptx files, parsed in the browser.
  * 3. A solo dive on a starter pack, started without a waiting room.
+ * 4. A Lantern Party of three in a public room, with the chat, down to the
+ *    last diver afloat and a rematch.
  *
  * With SHOTS=1 it also refreshes the README screenshots in docs/preview.
  * Needs Chrome: set CHROME_PATH if it is not at the default location.
@@ -72,8 +74,9 @@ async function open(browser: Browser, diver: Diver): Promise<Page> {
 }
 
 async function fillProfile(page: Page, diver: Diver) {
-  await page.locator("#player-name").fill(diver.name);
-  await page.locator('[aria-labelledby="player-avatar"] button').nth(diver.avatarIndex).click();
+  // A page left a moment ago may still be in the document, hidden: only the one on screen counts.
+  await page.locator("#player-name:visible").fill(diver.name);
+  await page.locator('[aria-labelledby="player-avatar"]:visible button').nth(diver.avatarIndex).click();
 }
 
 /** Types an answer the way people do: no capitals, no accents, a slip of the finger, or the other language. */
@@ -514,6 +517,173 @@ async function soloStarterDive(browser: Browser) {
   await diver.context!.close();
 }
 
+/** The diver whose page says the lantern is theirs, if any. */
+async function holderOf(divers: Diver[]): Promise<Diver | null> {
+  for (const diver of divers) {
+    if ((await diver.page!.locator('[data-testid="party-status"][data-yours="true"]').count()) > 0) return diver;
+  }
+  return null;
+}
+
+async function lanternParty(browser: Browser) {
+  console.log("\n== Lantern Party: three divers, a public room, one lantern ==");
+  const key = answerKey(["ocean"], LANG);
+  const host: Diver = { name: "Lina", avatarIndex: 6, skill: 1, thinkMs: 0 };
+  const sam: Diver = { name: "Sam", avatarIndex: 1, skill: 1, thinkMs: 0, mobile: true };
+  const noor: Diver = { name: "Noor", avatarIndex: 2, skill: 0, thinkMs: 0 };
+  const divers = [host, sam, noor];
+
+  const hostPage = await open(browser, host);
+  await hostPage.goto(`${BASE}/`, { waitUntil: "networkidle" });
+  await hostPage.locator('[data-testid="home-party"]').click();
+  await hostPage.waitForURL(/\/party$/);
+  await hostPage.locator('[data-testid="host-party"]').click();
+  await hostPage.waitForURL(/\/new#party$/);
+  await hostPage.waitForSelector('[data-testid="mode-party"][aria-pressed="true"]');
+  check((await hostPage.locator('[data-testid="create-solo"]').count()) === 0, "a party cannot be played solo");
+  await fillProfile(hostPage, host);
+  await hostPage.locator('[aria-labelledby="question-seconds"] button').first().click();
+  await hostPage.locator('[data-testid="public-toggle"]').click();
+  await hostPage.locator('[data-testid="source-starters"]').click();
+  await hostPage.locator('[data-testid="starter-ocean"]').click();
+  await hostPage.evaluate(() => window.scrollTo(0, 0));
+  await hostPage.waitForTimeout(400);
+  await shot(hostPage, "14-party-create");
+  await hostPage.locator('[data-testid="create-room"]').click();
+  await hostPage.waitForURL(/\/room\/[A-Z]{5}$/);
+  const code = (await hostPage.locator('[data-testid="room-code"]').innerText()).trim();
+  check(await hostPage.locator('[data-testid="start-game"]').isDisabled(), "a lantern cannot be lit alone");
+
+  // One guest walks in from the list of public rooms, the other types the code.
+  const noorPage = await open(browser, noor);
+  await noorPage.goto(`${BASE}/party`, { waitUntil: "networkidle" });
+  await fillProfile(noorPage, noor);
+  const listed = noorPage.locator(`[data-testid="public-rooms"] li[data-code="${code}"]`);
+  await listed.waitFor({ timeout: 15000 });
+  check(/lina/i.test(await listed.innerText()), "the public room is listed with its host");
+  await noorPage.waitForTimeout(400);
+  await shot(noorPage, "15-party-lobby");
+  await listed.locator("button").click();
+  await noorPage.waitForURL(new RegExp(`/room/${code}$`));
+
+  const samPage = await open(browser, sam);
+  await samPage.goto(`${BASE}/party`, { waitUntil: "networkidle" });
+  await fillProfile(samPage, sam);
+  await samPage.locator('[data-testid="join-code"]').fill(code.toLowerCase());
+  await samPage.locator('[data-testid="join-submit"]').click();
+  await samPage.waitForURL(new RegExp(`/room/${code}$`));
+  await hostPage.waitForFunction(() => document.querySelectorAll('[data-testid="player-list"] > li').length === 3);
+  check(true, "three divers are seated, one from the list and one by code");
+
+  await samPage.locator('[data-testid="chat-input"]').fill("ready?");
+  await samPage.keyboard.press("Enter");
+  await hostPage.locator('[data-testid="chat-log"] li', { hasText: "ready?" }).waitFor({ timeout: 10000 });
+  await hostPage.locator('[data-testid="chat-input"]').fill("lighting it");
+  await hostPage.keyboard.press("Enter");
+  await noorPage.locator('[data-testid="chat-log"] li', { hasText: "lighting it" }).waitFor({ timeout: 10000 });
+  check((await noorPage.locator('[data-testid="chat-log"] li').count()) === 5, "the chat shows who came in and what was said");
+  await hostPage.waitForTimeout(500);
+  await shot(hostPage, "16-party-waiting");
+
+  await hostPage.locator('[data-testid="start-game"]').click();
+  await Promise.all(
+    divers.map((d) => d.page!.waitForSelector('[data-testid="party-status"][data-phase="question"]', { timeout: 20000 })),
+  );
+
+  // Two lives each. Lina always knows. Sam knows until Noor has sunk. Noor lets the lantern go out on her.
+  const seatOut = (name: string) =>
+    hostPage.locator(`[data-testid="seat"][data-player="${name}"][data-out="true"]`).count();
+  let rights = 0;
+  let sawMiss = false;
+  let sawDraft = false;
+  let sawPop = false;
+  let sawTurn = false;
+  const deadline = Date.now() + 240_000;
+  while ((await hostPage.locator('[data-testid="party-win"]').count()) === 0) {
+    if (Date.now() > deadline) throw new Error("E2E check failed: the party never ended");
+    if (!sawPop && (await hostPage.locator('[data-testid="party-pop"]').count()) > 0) {
+      sawPop = true;
+      await hostPage.waitForTimeout(350);
+      await shot(hostPage, "18-party-pop");
+    }
+    const holder = await holderOf(divers);
+    const plays = holder === host || (holder === sam && (await seatOut("Noor")) === 0);
+    if (!holder || !plays) {
+      await hostPage.waitForTimeout(200);
+      continue;
+    }
+    const page = holder.page!;
+    const text = (await page.locator('[data-testid="party-prompt"]').innerText()).trim();
+    const known = key.get(text);
+    if (!known) throw new Error(`E2E check failed: no answer key for "${text}"`);
+    const type = await page.locator('[data-testid="party-question"]').getAttribute("data-type");
+    const answered = () => page.waitForResponse((r) => r.url().endsWith("/answer") && r.request().method() === "POST");
+
+    if (type === "open") {
+      const box = page.locator('[data-testid="party-input"]');
+      if (!sawMiss) {
+        const [response] = await Promise.all([answered(), box.fill("plouf").then(() => page.keyboard.press("Enter"))]);
+        check(((await response.json()) as { verdict: string }).verdict === "wrong", "a wrong answer keeps the lantern");
+        await page.locator('[data-testid="party-hint"]').waitFor();
+        sawMiss = true;
+      }
+      if (!sawDraft) {
+        await box.pressSequentially(known.answers[0].slice(0, 3), { delay: 40 });
+        await noorPage.locator('[data-testid="party-draft"]').waitFor({ timeout: 5000 });
+        check(true, "the room reads what the holder is typing");
+        sawDraft = true;
+      }
+      if (!sawTurn && holder === host) {
+        await shot(page, "17-party-question");
+        await shot(samPage, "19-mobile-party");
+        sawTurn = true;
+      }
+      const [response] = await Promise.all([
+        answered(),
+        box.fill(known.answers[0]).then(() => page.keyboard.press("Enter")),
+      ]);
+      const verdict = ((await response.json()) as { verdict?: string }).verdict;
+      if (verdict === "correct") rights++;
+    } else {
+      const options = page.locator('[data-testid^="party-option-"]');
+      const labels = (await options.allInnerTexts()).map((label) => label.replace(/^[A-D]\s*/, "").trim());
+      const right = labels.indexOf(known.answers[0]);
+      if (right < 0) throw new Error(`E2E check failed: "${known.answers[0]}" is not among the options`);
+      const [response] = await Promise.all([answered(), options.nth(right).click()]);
+      if (((await response.json()) as { verdict?: string }).verdict === "correct") rights++;
+    }
+    // The lantern has moved on before the next look at the room.
+    await page.locator('[data-testid="party-status"][data-yours="false"]').waitFor({ timeout: 8000 }).catch(() => undefined);
+  }
+
+  check(sawMiss && sawDraft, "typed answers were missed, hinted and read by the room");
+  check(sawPop, "the lantern went out on someone");
+  check(rights >= 2, `${rights} right answers passed the lantern on`);
+  const title = (await hostPage.locator('[data-testid="party-win"]').innerText()).trim();
+  check(/you win|tu gagnes/i.test(title), "the last diver afloat wins");
+  check((await seatOut("Noor")) === 1 && (await seatOut("Sam")) === 1, "the two others are out of lives");
+  await samPage.waitForSelector('[data-testid="party-win"]', { timeout: 15000 });
+  check(/Lina/i.test(await samPage.locator('[data-testid="party-win"]').innerText()), "the others see who won");
+  await hostPage.waitForTimeout(700);
+  await shot(hostPage, "20-party-win");
+
+  await samPage.getByRole("link", { name: L.review }).click();
+  await samPage.getByRole("tab", { name: L.all }).click();
+  await samPage.waitForSelector("article");
+  const asked = await samPage.locator("article").count();
+  const others = await samPage.locator("article header", { hasText: /asked to|posée à/i }).count();
+  check(asked >= 2 && others >= 1 && others < asked, `Sam's sheet lists the ${asked} questions asked, ${others} of them put to someone else`);
+
+  await hostPage.getByRole("button", { name: LANG === "fr" ? "Rejouer" : "Play again" }).click();
+  await hostPage.waitForURL((url) => /\/room\/[A-Z]{5}$/.test(url.pathname) && !url.pathname.endsWith(code));
+  await hostPage.waitForSelector('[data-testid="start-game"]');
+  check(
+    /public/i.test(await hostPage.locator("aside:visible").innerText()),
+    "a rematch opens a new party room, public like the last one",
+  );
+  await Promise.all(divers.map((d) => d.context!.close()));
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/local/bin/google-chrome",
   args: ["--no-sandbox"],
@@ -524,6 +694,7 @@ try {
   if (!only || only === "starters") await multiplayerDive(browser);
   if (!only || only === "pptx") await pptxDive(browser);
   if (!only || only === "solo") await soloStarterDive(browser);
+  if (!only || only === "party") await lanternParty(browser);
   console.log("\nAll E2E checks passed.");
 } finally {
   await browser.close();

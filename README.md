@@ -20,6 +20,7 @@
 
 [Overview](#overview) ·
 [How a dive goes](#how-a-dive-goes) ·
+[Lantern Party](#lantern-party) ·
 [Features](#features) ·
 [Architecture](#architecture) ·
 [Getting started](#getting-started) ·
@@ -42,6 +43,8 @@ The host drops up to **5 `.pptx` files**, or picks a built-in **starter pack** w
 **Most answers are typed, not picked.** Spelling slips, missing accents and capitals are forgiven, and an answer given in English on a French course (or the other way round) counts. You get three tries and a hint. Only the hardest questions, the ones whose answer is a sentence, switch to multiple choice.
 
 Each question is timed. A right answer sinks you deeper, a fast right answer sinks you deeper still, and a wrong one leaves you where you are. The deepest diver wins, and a perfect game lands exactly on the floor of the Challenger Deep, 10,935 m down.
+
+There is a second way to play the same questions: the **Lantern Party**, an elimination mode where one lantern goes round the room and the last diver afloat wins. Rooms have a chat, and a host can list a room as public so anyone can walk in.
 
 Then comes the part that makes it a study tool: **every player gets their own revision sheet** with what they got wrong, the correction, the slide each question came from, and a mode to replay their mistakes until they stick.
 
@@ -70,6 +73,41 @@ Then comes the part that makes it a study tool: **every player gets their own re
   </tr>
 </table>
 
+## Lantern Party
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/preview/17-party-question.png" alt="A Lantern Party question: the holder types, the others watch" />
+      <p><b>One lantern, one diver on the spot.</b> Only the diver holding the lantern may answer. A right answer passes it to the next diver, with a new question. The room reads what the holder types as they type it.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/preview/18-party-pop.png" alt="The lantern went out: a life lost, and the answer" />
+      <p><b>A fuse nobody sees.</b> The lantern burns for about the time the host chose, a little less or a little more. When it goes out, its holder loses a life and the room sees the answer. It flickers in its last seconds.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/preview/15-party-lobby.png" alt="The multiplayer page: who you are, join by code, public rooms" />
+      <p><b>Public rooms.</b> The multiplayer page lists the rooms whose host ticked "public room". Walk into one, type a code, or host your own.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/preview/20-party-win.png" alt="The last diver afloat wins" />
+      <p><b>Last one afloat.</b> Out of lives, out of the party. Everyone still leaves with a revision sheet: every question the lantern stopped on, who it was put to and the answer.</p>
+    </td>
+  </tr>
+</table>
+
+| Rule | Detail |
+|---|---|
+| Divers | 2 to 12, with 1, 2 or 3 lives each |
+| Fuse | Hidden. 70 % to 130 % of the time the host chose (15, 25 or 40 s), drawn again for each lantern |
+| Right answer | The lantern moves to the next diver afloat, with a new question |
+| Wrong typed answer | Try again as often as the fuse allows, with a hint that grows |
+| Wrong pick, or "another question" | A new question for the same diver, and 4 s of fuse gone |
+| A pass on a dying fuse | The lantern is saved for 6 s so its new holder can read. Each save is 0.8 s shorter than the last, down to 2.5 s, so no room keeps a lantern alight for ever |
+| A holder who left | The lantern goes out on them at once |
+
 ## Features
 
 | Area | Feature | Details |
@@ -88,6 +126,9 @@ Then comes the part that makes it a study tool: **every player gets their own re
 | | Speed scoring | 50 points for a right answer plus up to 50 for speed. The question closes early once everyone has answered. |
 | | Speed tiers | A right answer is named after how fast it came: Drifter, Swimmer, Hunter or Abyssal. A miss is "Off course", a timeout "Nothing landed". |
 | | Live depth ruler | Every diver's sprite sinks along the ruler on the edge of the screen, through five ocean zones, as the scores move. |
+| | Lantern Party | An elimination mode on the same questions: lives, a hidden fuse, a lantern passed from diver to diver. See [Lantern Party](#lantern-party). |
+| | Public rooms | A host can list a room on the multiplayer page until it starts. Rooms with nobody in them drop off the list. |
+| | Chat | Every waiting room and every party has a chat, with a line when someone comes in. |
 | | Ranking and rematch | Winner, score, depth and ranking. "Dive again" reuses the decks with questions the room has not seen. |
 | **Revise** | Personal revision sheet | What you typed or picked, the right answer and every accepted form, the correction, the source deck and slide, and the room's success rate. |
 | | Replay my mistakes | An untimed practice run on the questions you missed, typed again with the same tolerance. |
@@ -131,6 +172,8 @@ stateDiagram-v2
     finished --> [*]
 ```
 
+A Lantern Party runs on the same phases. `question` has no deadline of its own: it ends when the hidden fuse is out, and each right answer swaps in the next question and the next holder. `reveal` is the five seconds the room looks at a lantern that went out, and the party is `finished` when one diver is left.
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -166,6 +209,8 @@ sequenceDiagram
 ## Engineering notes
 
 **A real-time game with no server timers.** The app is built to run on serverless functions, where no process can hold a room in memory or fire a timeout. The room is a row with a phase and the time that phase started. Every poll checks whether the phase is over and, if so, advances it with a compare-and-swap `UPDATE … WHERE phase = $old AND q_index = $old`. Any number of players can poll at the same instant and exactly one of them moves the game. Clients schedule a poll right at each deadline, so transitions feel immediate.
+
+**One lantern, moved once.** In a Lantern Party the lives, the holder and the fuse are one JSON document on the room row. Passing the lantern is a single `UPDATE … SET q_index = q_index + 1, party = $next WHERE q_index = $old`: an answer that arrives as the lantern goes out, or twice, finds the index already moved and changes nothing. The fuse's deadline never leaves the server. Clients only learn that the lantern is flickering, four seconds before the end.
 
 **One clock.** Deadlines and answer times come from the database's `now()`. Each client measures its offset to that clock on every poll and draws its timer against it, so all screens count down together even when a phone's clock is wrong.
 
@@ -235,8 +280,8 @@ GROQ_API_KEY=your-key
 |---|---|
 | `npm run dev` | Development server |
 | `npm run build` | Production build, then database migrations when `DATABASE_URL` is set |
-| `npm test` | Unit tests: engine, answer matching, question generation, starter packs, PPTX parsing, AI client |
-| `npm run e2e` | Plays a five-player dive, a `.pptx` dive and a solo dive in Chrome against the dev server. `SHOTS=1` refreshes the screenshots. When the server has an AI key, the `.pptx` dive plays questions written by the model. |
+| `npm test` | Unit tests: engine, Lantern Party, answer matching, question generation, starter packs, PPTX parsing, AI client |
+| `npm run e2e` | Plays a five-player dive, a `.pptx` dive, a solo dive and a three-player Lantern Party in Chrome against the dev server. `ONLY=starters`, `pptx`, `solo` or `party` plays one of them. `SHOTS=1` refreshes the screenshots. When the server has an AI key, the `.pptx` dive plays questions written by the model. |
 | `npm run demo` | Re-records `docs/demo.gif` (needs ffmpeg) |
 | `npm run lint` / `npm run typecheck` | Static checks |
 
@@ -257,7 +302,7 @@ DeckDive needs two things: a host that runs Next.js and a Postgres database. The
 1. Sign in to [Vercel](https://vercel.com/new) with GitHub and import the repository. The framework is detected, keep the default settings.
 2. In the project, open **Storage**, create a **Neon** Postgres database and connect it to the project. This sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for you: check that both are listed under **Settings → Environment Variables**.
 3. Optional: in **Settings → Environment Variables**, add `GROQ_API_KEY`.
-4. Redeploy so the build sees the variables. The build log ends with `migrate: applied 001_init.sql`.
+4. Redeploy so the build sees the variables. The build log lists each migration it applied, starting with `migrate: applied 001_init.sql`.
 
 Any other pair works the same way, for instance Render or Railway with their own Postgres: set `DATABASE_URL`, build with `npm run build`, start with `npm start`.
 
@@ -271,7 +316,7 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 <summary>Open the tree</summary>
 
 ```text
-├── migrations/               SQL schema (rooms, players, answers, rate limits)
+├── migrations/               SQL schema (rooms, players, answers, chat messages, rate limits)
 ├── scripts/
 │   ├── e2e.mts               Plays full dives in real browsers, refreshes screenshots
 │   ├── demo.mts              Records the README demo
@@ -279,27 +324,30 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 │   └── migrate.mjs           Applies migrations in production
 ├── src/
 │   ├── app/
-│   │   ├── page.tsx          Landing: join or create
-│   │   ├── new/              Create a dive: decks, settings, diver
-│   │   ├── room/[code]/      Lobby, countdown, questions, finale
+│   │   ├── page.tsx          Landing: the title, the way in
+│   │   ├── new/              Create a dive or a party: decks, settings, diver
+│   │   ├── party/            Multiplayer page: join by code, public rooms, host
+│   │   ├── room/[code]/      Lobby, countdown, questions, finale, Lantern Party
 │   │   │   └── review/       Personal revision sheet
-│   │   └── api/rooms/        create · state · join · start · answer · review · rematch
+│   │   ├── api/rooms/        create · state · join · start · answer · draft · chat · review · rematch
+│   │   └── api/public-rooms/ Public rooms waiting for divers
 │   ├── components/
 │   │   ├── create/           Dropzone, starter picker, settings, player fields
-│   │   ├── game/             Lobby, dive screen, answer dock, depth ruler, finale
+│   │   ├── game/             Lobby, dive screen, answer dock, depth ruler, finale, party room, chat
+│   │   ├── party/            Multiplayer page
 │   │   ├── review/           Revision sheet, question cards, practice mode
 │   │   ├── sea/              Pixel sprites and the scene behind every screen (sky, boat, sea, reef)
 │   │   ├── site/             Corner menu, full-screen notices
 │   │   └── ui/               shadcn/ui primitives
 │   ├── hooks/                Room polling, server clock, profile
 │   └── lib/
-│       ├── game/             Pure engine: state machine, scoring, answer matching, review (unit tested)
+│       ├── game/             Pure engine: state machine, Lantern Party, scoring, answer matching, review (unit tested)
 │       ├── pptx/             In-browser PowerPoint text extraction
 │       ├── questions/        AI generator, offline generator, starter packs
 │       ├── server/           Postgres store, rate limits, request helpers
 │       ├── client/           API client, local storage, sound
 │       └── i18n/             French and English messages
-└── tests/                    Engine, answer matching, question generation, PPTX parsing, AI client
+└── tests/                    Engine, Lantern Party, answer matching, question generation, PPTX parsing, AI client
 ```
 
 </details>
@@ -331,20 +379,28 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
   </tr>
 </table>
 
+### Lantern Party
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/preview/14-party-create.png" alt="Hosting a Lantern Party" /><p align="center"><sub>Hosting a party</sub></p></td>
+    <td width="50%"><img src="docs/preview/16-party-waiting.png" alt="A public party room with its chat" /><p align="center"><sub>A public room, with its chat</sub></p></td>
+  </tr>
+</table>
+
 ## Status and roadmap
 
-Working end to end: deck parsing, AI and offline generation, starter packs, typed answers with tolerant grading, solo and multiplayer rooms, scoring, ranking, rematch, revision sheets, practice mode and printing. Rooms and their sheets are kept for 7 days.
+Working end to end: deck parsing, AI and offline generation, starter packs, typed answers with tolerant grading, solo and multiplayer rooms, the Lantern Party, public rooms, chat, scoring, ranking, rematch, revision sheets, practice mode and printing. Rooms and their sheets are kept for 7 days.
 
 Next ideas:
 
-- An elimination party mode: lives, a ticking timer passed from player to player, last diver afloat wins
 - PDF and Google Slides import
 - Team mode
 - Exporting mistakes to Anki
 
 ## Acknowledgements
 
-DeckDive is a tribute to [Krillion](https://krillion.io), a deep-sea trivia game. It keeps the "answer fast, dive deeper" loop and points it at your own course material. The screens follow Krillion's layout and feel closely: the title over the boat, the readouts at the top of a dive, the answer dock with its sonar timer, the result card, the ring of divers in the waiting room. The name, code, sprites and artwork are original.
+DeckDive is a tribute to [Krillion](https://krillion.io), a deep-sea trivia game. It keeps the "answer fast, dive deeper" loop and points it at your own course material. The screens follow Krillion's layout and feel closely: the title over the boat, the readouts at the top of a dive, the answer dock with its sonar timer, the result card, the ring of divers in the waiting room, and the Lantern Party after its Puffer Party. The name, code, sprites and artwork are original.
 
 ## License
 
