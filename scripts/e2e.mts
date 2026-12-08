@@ -16,6 +16,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import PptxGenJS from "pptxgenjs";
+import { judge } from "../src/lib/game/match";
 import type { StarterId } from "../src/lib/questions/starters/catalog";
 import { answerKey, pass, prompt, questionType, READY, submitTyped, type Known } from "./lib/play";
 
@@ -220,7 +221,11 @@ async function multiplayerDive(browser: Browser) {
         // The host has missed once and is typing again: feedback, hint and tries are on screen.
         const known = key.get((await prompt(hostPage).innerText()).trim())!;
         const target = known.answers[0];
-        const near = /^\d/.test(target) ? "0" : target.length > 6 ? target.slice(0, Math.ceil(target.length / 2)) : target.slice(0, 2);
+        // The first half of a long answer can be an accepted short form ("supervised"), so check each candidate.
+        const near =
+          [/^\d/.test(target) ? "0" : target.slice(0, Math.ceil(target.length / 2)), target.slice(0, 2), "zz"].find(
+            (candidate) => judge(candidate, known.answers).verdict !== "correct",
+          ) ?? "zz";
         const verdict = await submitTyped(hostPage, near);
         check(verdict !== "correct", `"${near}" is not taken for "${target}"`);
         await hostPage.waitForSelector('[data-testid="answer-hint"]');
