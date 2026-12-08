@@ -103,6 +103,7 @@ const fr = {
   "error.not_host": "Seul l'hôte peut faire ça.",
   "error.not_player": "Tu ne fais pas partie de cette plongée.",
   "error.too_late": "Trop tard, la question est terminée.",
+  "error.no_database": "Ce site n'a pas encore de base de données, les plongées ne peuvent pas être gardées. Il faut lui connecter une base Postgres (DATABASE_URL), puis le redéployer.",
   "error.generic": "Quelque chose a coincé. Réessaie.",
 
   "notFound.title": "Rien à cette profondeur",
@@ -356,6 +357,7 @@ const en: Record<MessageKey, string> = {
   "error.not_host": "Only the host can do that.",
   "error.not_player": "You are not part of this dive.",
   "error.too_late": "Too late, that question is over.",
+  "error.no_database": "This site has no database yet, so dives cannot be kept. Connect a Postgres database (DATABASE_URL) and redeploy.",
   "error.generic": "Something got stuck. Try again.",
 
   "notFound.title": "Nothing at this depth",

@@ -9,6 +9,7 @@ export type ApiErrorCode =
   | "rate_limited"
   | "too_large"
   | "not_enough_text"
+  | "no_database"
   | "server_error";
 
 export function fail(code: ApiErrorCode, status: number): NextResponse {

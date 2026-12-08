@@ -3,7 +3,17 @@ import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 
-const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
+// Hosts name the connection string differently: DATABASE_URL (Neon, Render, Railway), POSTGRES_URL (Vercel, Supabase).
+const databaseUrl = (process.env.DATABASE_URL || process.env.POSTGRES_URL || "").trim();
+
+/**
+ * False on a serverless host with no database: each function instance would keep
+ * its own rooms in memory, so a room created by one is unknown to the next.
+ */
+export function hasSharedStorage(): boolean {
+  if (databaseUrl !== "") return true;
+  return !(process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
 
 // On globalThis, not in module variables: the dev server loads this module more
 // than once and reloads it on edits, and each copy must share one database.

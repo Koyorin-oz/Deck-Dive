@@ -38,6 +38,7 @@ export function errorKey(error: unknown): MessageKey {
     not_host: "error.not_host",
     not_player: "error.not_player",
     too_late: "error.too_late",
+    no_database: "error.no_database",
   };
   return known[code] ?? "error.generic";
 }
@@ -83,7 +84,7 @@ export interface Created extends RoomCredentials {
 }
 
 export const api = {
-  config: () => request<{ ai: boolean; provider: string | null }>("/api/config"),
+  config: () => request<{ ai: boolean; provider: string | null; database: boolean }>("/api/config"),
   create: (body: CreateBody) => request<Created>("/api/rooms", { method: "POST", body }),
   state: (code: string, token: string | null, signal?: AbortSignal) =>
     request<PublicState>(`/api/rooms/${code}`, { token, signal }),

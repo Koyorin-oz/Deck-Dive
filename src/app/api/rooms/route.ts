@@ -5,6 +5,7 @@ import { aiConfig } from "@/lib/questions/ai";
 import { generatePool, MIN_QUESTIONS } from "@/lib/questions/generate";
 import { dedupeQuestions } from "@/lib/questions/shape";
 import { starterDeck, starterQuestions } from "@/lib/questions/starters";
+import { hasSharedStorage } from "@/lib/server/db";
 import { crossSite, fail, handle, ok, readJson } from "@/lib/server/http";
 import { allow, clientKey, limits } from "@/lib/server/ratelimit";
 import { createSchema } from "@/lib/server/schemas";
@@ -16,6 +17,8 @@ export const maxDuration = 60;
 export async function POST(request: Request) {
   return handle(async () => {
     if (crossSite(request)) return fail("cross_site", 403);
+    // Better a clear refusal than a room the next request cannot find.
+    if (!hasSharedStorage()) return fail("no_database", 503);
     const json = await readJson(request, MAX_CREATE_BODY_BYTES);
     if (json === null) return fail("too_large", 413);
     const body = createSchema.safeParse(json);
