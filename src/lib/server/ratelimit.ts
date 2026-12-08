@@ -1,0 +1,59 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { sql } from "./db";
+
+export interface Limit {
+  bucket: string;
+  max: number;
+  windowSeconds: number;
+}
+
+/**
+ * Counts an event against each limit and reports whether all of them still
+ * have room. Kept in the database: on serverless hosting no instance sees
+ * every request, so an in-memory counter would not limit anything.
+ */
+export async function allow(limits: Limit[]): Promise<boolean> {
+  for (const limit of limits) {
+    const rows = await sql<{ n: number }>(
+      `select count(*)::int as n from rate_events
+        where bucket = $1 and at > now() - ($2::float8 * interval '1 second')`,
+      [limit.bucket, limit.windowSeconds],
+    );
+    if ((rows[0]?.n ?? 0) >= limit.max) return false;
+  }
+  for (const limit of limits) {
+    await sql(`insert into rate_events (bucket) values ($1)`, [limit.bucket]);
+  }
+  // Events older than the longest window are of no use to any limit.
+  await sql(`delete from rate_events where at < now() - interval '2 days'`);
+  return true;
+}
+
+/** The caller's address, hashed: limits need a stable key, not the address itself. */
+export function clientKey(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const address = forwarded || request.headers.get("x-real-ip") || "unknown";
+  return createHash("sha256").update(`deckdive:${address}`).digest("hex").slice(0, 20);
+}
+
+function envInt(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+const HOUR = 3600;
+const DAY = 86_400;
+
+export const limits = {
+  createRoom: (key: string): Limit[] => [
+    { bucket: `create:${key}`, max: 30, windowSeconds: HOUR },
+    { bucket: "create:all", max: envInt("ROOMS_DAILY_LIMIT", 3000), windowSeconds: DAY },
+  ],
+  /** Model calls cost money: a per-caller cap and a hard daily ceiling for the whole app. */
+  aiGeneration: (key: string): Limit[] => [
+    { bucket: `ai:${key}`, max: 12, windowSeconds: HOUR },
+    { bucket: "ai:all", max: envInt("AI_DAILY_LIMIT", 200), windowSeconds: DAY },
+  ],
+  join: (key: string): Limit[] => [{ bucket: `join:${key}`, max: 600, windowSeconds: HOUR }],
+};

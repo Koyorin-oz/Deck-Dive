@@ -1,0 +1,63 @@
+import { MAX_CREATE_BODY_BYTES, MAX_TOTAL_CHARS } from "@/lib/game/constants";
+import { pickQuestions } from "@/lib/game/pick";
+import type { DeckInfo, Generator, Question } from "@/lib/game/types";
+import { aiConfig } from "@/lib/questions/ai";
+import { generatePool, MIN_QUESTIONS } from "@/lib/questions/generate";
+import { sampleDeck, sampleQuestions } from "@/lib/questions/sample";
+import { crossSite, fail, handle, ok, readJson } from "@/lib/server/http";
+import { allow, clientKey, limits } from "@/lib/server/ratelimit";
+import { createSchema } from "@/lib/server/schemas";
+import { createRoom } from "@/lib/server/store";
+
+// Question generation waits on a model: allow it more than the default budget.
+export const maxDuration = 60;
+
+export async function POST(request: Request) {
+  return handle(async () => {
+    if (crossSite(request)) return fail("cross_site", 403);
+    const json = await readJson(request, MAX_CREATE_BODY_BYTES);
+    if (json === null) return fail("too_large", 413);
+    const body = createSchema.safeParse(json);
+    if (!body.success) return fail("bad_request", 400);
+    const input = body.data;
+
+    const key = clientKey(request);
+    if (!(await allow(limits.createRoom(key)))) return fail("rate_limited", 429);
+
+    let pool: Question[];
+    let generator: Generator;
+    let decks: DeckInfo[];
+
+    if (input.sample) {
+      pool = sampleQuestions(input.lang);
+      generator = "sample";
+      decks = [sampleDeck(input.lang)];
+    } else {
+      const texts = input.decks ?? [];
+      if (texts.length === 0) return fail("bad_request", 400);
+      const size = texts.reduce(
+        (sum, deck) =>
+          sum + deck.slides.reduce((s, slide) => s + slide.title.length + slide.notes.length + slide.lines.join("").length, 0),
+        0,
+      );
+      if (size > MAX_TOTAL_CHARS) return fail("too_large", 413);
+
+      // Over the model budget is not an error: the room falls back to offline questions.
+      const allowAi = aiConfig() !== null && (await allow(limits.aiGeneration(key)));
+      ({ pool, generator } = await generatePool(texts, input.questionCount, allowAi));
+      if (pool.length < MIN_QUESTIONS) return fail("not_enough_text", 422);
+      decks = texts.map((deck) => ({ name: deck.name, slides: deck.slides.length }));
+    }
+
+    const questions = pickQuestions(pool, input.questionCount);
+    const credentials = await createRoom({
+      decks,
+      questions,
+      pool,
+      generator,
+      secondsPerQuestion: input.secondsPerQuestion,
+      host: input.host,
+    });
+    return ok({ ...credentials, generator, questionCount: questions.length });
+  });
+}

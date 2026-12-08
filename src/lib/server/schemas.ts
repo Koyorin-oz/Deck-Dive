@@ -1,0 +1,56 @@
+import "server-only";
+import { z } from "zod";
+import {
+  AVATARS,
+  MAX_DECKS,
+  MAX_NAME_LENGTH,
+  MAX_SLIDES_PER_DECK,
+  MAX_SLIDE_CHARS,
+  QUESTION_COUNTS,
+  SECONDS_OPTIONS,
+} from "@/lib/game/constants";
+import type { AvatarId } from "@/lib/game/types";
+
+/** One line of visible text: no control characters, single spaces. */
+function line(max: number) {
+  return z
+    .string()
+    .max(max * 4)
+    .transform((value) =>
+      value
+        .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, max),
+    );
+}
+
+export const hostSchema = z.object({
+  name: line(MAX_NAME_LENGTH).refine((name) => name.length > 0),
+  avatar: z.enum(AVATARS as readonly [AvatarId, ...AvatarId[]]),
+});
+
+const slideSchema = z.object({
+  index: z.number().int().min(1).max(10_000),
+  title: line(200),
+  lines: z.array(line(MAX_SLIDE_CHARS)).max(400),
+  notes: line(MAX_SLIDE_CHARS),
+});
+
+const deckSchema = z.object({
+  name: line(80).refine((name) => name.length > 0),
+  slides: z.array(slideSchema).min(1).max(MAX_SLIDES_PER_DECK),
+});
+
+function oneOf<T extends number>(values: readonly T[]) {
+  return z.number().refine((value): value is T => (values as readonly number[]).includes(value));
+}
+
+export const createSchema = z.object({
+  host: hostSchema,
+  questionCount: oneOf(QUESTION_COUNTS),
+  secondsPerQuestion: oneOf(SECONDS_OPTIONS),
+  lang: z.enum(["fr", "en"]),
+  sample: z.boolean().optional(),
+  decks: z.array(deckSchema).max(MAX_DECKS).optional(),
+});
