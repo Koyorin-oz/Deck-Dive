@@ -4,9 +4,10 @@
  *   npm run dev          # in one terminal
  *   npm run e2e          # in another
  *
- * 1. A five-player dive on the sample deck, through to every player's revision
- *    sheet and a rematch.
+ * 1. A five-player dive on two starter packs, typed answers and all, through
+ *    to every player's revision sheet and a rematch.
  * 2. A solo dive on two generated .pptx files, parsed in the browser.
+ * 3. A solo dive on a starter pack, started without a waiting room.
  *
  * With SHOTS=1 it also refreshes the README screenshots in docs/preview.
  * Needs Chrome: set CHROME_PATH if it is not at the default location.
@@ -15,7 +16,8 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import PptxGenJS from "pptxgenjs";
-import { sampleQuestions } from "../src/lib/questions/sample";
+import type { StarterId } from "../src/lib/questions/starters/catalog";
+import { answerKey, pass, prompt, questionType, READY, submitTyped, type Known } from "./lib/play";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:4747";
 const LANG = process.env.E2E_LANG === "fr" ? "fr" : "en";
@@ -24,8 +26,8 @@ const SHOT_DIR = path.resolve("docs/preview");
 const WORK_DIR = path.resolve(".e2e");
 
 const L = {
-  fr: { sample: "Essayer le deck d'exemple", submit: "Générer les questions", review: "Ma fiche de révision", practice: "Rejouer mes erreurs", rematch: "Replonger", joinNext: "Rejoindre la nouvelle plongée", all: /^Tout/ },
-  en: { sample: "Try the sample deck", submit: "Generate the questions", review: "My revision sheet", practice: "Replay my mistakes", rematch: "Dive again", joinNext: "Join the new dive", all: /^All/ },
+  fr: { review: "Ma fiche de révision", practice: "Rejouer mes erreurs", rematch: "Replonger", joinNext: "Rejoindre la nouvelle plongée", all: /^Tout/ },
+  en: { review: "My revision sheet", practice: "Replay my mistakes", rematch: "Dive again", joinNext: "Join the new dive", all: /^All/ },
 }[LANG];
 
 function check(condition: unknown, message: string): asserts condition {
@@ -73,14 +75,51 @@ async function fillProfile(page: Page, diver: Diver) {
   await page.locator('[aria-labelledby="player-avatar"] button').nth(diver.avatarIndex).click();
 }
 
-const prompt = (page: Page) => page.locator("h1").first();
+/** Types an answer the way people do: no capitals, no accents, a slip of the finger, or the other language. */
+function sloppy(known: Known, random: () => number): string {
+  const [canonical] = known.answers;
+  const roll = random();
+  if (roll < 0.2) return known.answers[known.answers.length - 1];
+  if (roll < 0.45) return canonical.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+  const word = /^[\p{L} '-]+$/u.test(canonical) && canonical.replace(/[^\p{L}]/gu, "").length >= 8;
+  if (roll < 0.75 && word && canonical !== canonical.toUpperCase()) {
+    const at = Math.floor(canonical.length / 2);
+    const [a, b] = [canonical[at], canonical[at + 1]];
+    if (/\p{L}/u.test(a) && /\p{L}/u.test(b) && a !== b) return canonical.slice(0, at) + b + a + canonical.slice(at + 2);
+  }
+  return canonical.toLowerCase();
+}
 
-/** Answers the question on screen; returns whether the pick was the right one. */
-async function answer(page: Page, diver: Diver, key: Map<string, string>, random: () => number) {
+/** Answers the question on screen; returns whether the diver got it right. */
+async function answer(page: Page, diver: Diver, key: Map<string, Known>, random: () => number) {
   const text = (await prompt(page).innerText()).trim();
+  const known = key.get(text);
+
+  if ((await questionType(page)) === "open") {
+    if (!known) {
+      await pass(page);
+      return false;
+    }
+    if (random() < diver.skill) {
+      const typed = sloppy(known, random);
+      const verdict = await submitTyped(page, typed);
+      if (verdict !== "correct") throw new Error(`E2E check failed: "${typed}" should count for "${known.answers[0]}"`);
+      return true;
+    }
+    // A wrong guess: the answer to some other question.
+    const others = [...key.values()].filter((other) => other !== known && other.answers.length > 1);
+    const guess = others[Math.floor(random() * others.length)].answers[0];
+    const verdict = await submitTyped(page, guess);
+    if (verdict === "correct") throw new Error(`E2E check failed: "${guess}" should not count for "${known.answers[0]}"`);
+    // Half of them find it on the second try, the others give up.
+    if (random() < 0.5) return (await submitTyped(page, known.answers[0])) === "correct";
+    await pass(page);
+    return false;
+  }
+
   const options = page.locator('[data-testid^="option-"]');
-  const labels = (await options.allInnerTexts()).map((label) => label.replace(/^[A-D]\s*/, "").trim());
-  const right = key.has(text) ? labels.indexOf(key.get(text)!) : -1;
+  const labels = (await options.allInnerTexts()).map((label) => label.replace(/^[A-D]\s*/, "").replace(/\s*×\d+$/, "").trim());
+  const right = known ? labels.indexOf(known.answers[0]) : -1;
   let pick = Math.floor(random() * labels.length);
   if (right >= 0) {
     if (random() < diver.skill) pick = right;
@@ -99,9 +138,10 @@ function seeded(seed: number) {
 }
 
 async function multiplayerDive(browser: Browser) {
-  console.log("\n== Five divers, sample deck ==");
+  console.log("\n== Five divers, two starter packs ==");
   const random = seeded(7);
-  const key = new Map(sampleQuestions(LANG).map((q) => [q.prompt, q.options[q.answer]]));
+  const starters: StarterId[] = ["ml", "networks"];
+  const key = answerKey(starters, LANG);
   const QUESTIONS = 10;
 
   const divers: Diver[] = [
@@ -123,7 +163,12 @@ async function multiplayerDive(browser: Browser) {
   await fillProfile(hostPage, host);
   await hostPage.locator('[aria-labelledby="question-count"] button', { hasText: String(QUESTIONS) }).click();
   await hostPage.locator('[aria-labelledby="question-seconds"] button').first().click();
-  await hostPage.getByRole("button", { name: L.sample }).click();
+  await hostPage.locator('[data-testid="source-starters"]').click();
+  for (const id of starters) await hostPage.locator(`[data-testid="starter-${id}"]`).click();
+  await hostPage.evaluate(() => window.scrollTo(0, 0));
+  await hostPage.waitForTimeout(400);
+  await shot(hostPage, "12-starters");
+  await hostPage.locator('[data-testid="create-room"]').click();
   await hostPage.waitForURL(/\/room\/[A-Z]{5}$/);
   const code = (await hostPage.locator('[data-testid="room-code"]').innerText()).trim();
   check(/^[A-Z]{5}$/.test(code), `room created with code ${code}`);
@@ -135,7 +180,7 @@ async function multiplayerDive(browser: Browser) {
     await page.locator('button[type="submit"]').click();
     await page.waitForSelector('[data-testid="room-code"]');
   }
-  await hostPage.waitForFunction((n) => document.querySelectorAll("section ul.grid > li").length === n, divers.length);
+  await hostPage.waitForFunction((n) => document.querySelectorAll('[data-testid="player-list"] > li').length === n, divers.length);
   check(true, `${divers.length} divers in the lobby`);
   await hostPage.waitForTimeout(500);
   await shot(hostPage, "03-lobby");
@@ -146,9 +191,18 @@ async function multiplayerDive(browser: Browser) {
   const latePage = await late.newPage();
 
   const tally = new Map(divers.map((d) => [d.name, 0]));
-  const SHOT_AT = 6;
+  const types: string[] = [];
+  let typedShot = false;
+  let pickedShot = false;
   for (let q = 0; q < QUESTIONS; q++) {
-    await Promise.all(divers.map((d) => d.page!.waitForSelector('[data-testid="option-0"]:not([disabled])', { timeout: 20000 })));
+    await Promise.all(divers.map((d) => d.page!.waitForSelector(READY, { timeout: 20000 })));
+    const type = await questionType(hostPage);
+    types.push(type);
+    // The screenshots show one typed question, a few questions in, and one hard one.
+    const staged = type === "open" && !typedShot && q >= 3;
+    const hard = type === "mcq" && !pickedShot && q >= 1;
+    if (staged) typedShot = true;
+    if (hard) pickedShot = true;
     if (q === 0) {
       await latePage.goto(`${BASE}/room/${code}`);
       await latePage.waitForSelector("h1");
@@ -157,24 +211,37 @@ async function multiplayerDive(browser: Browser) {
     }
     const order = [...divers].sort((a, b) => a.thinkMs - b.thinkMs);
     // For the screenshots, the host and the phone are still thinking while the others have answered.
-    if (q === SHOT_AT) order.sort((a, b) => Number(a === host || a.mobile === true) - Number(b === host || b.mobile === true));
+    if (staged || hard) order.sort((a, b) => Number(a === host || a.mobile === true) - Number(b === host || b.mobile === true));
     const started = Date.now();
     for (const [i, diver] of order.entries()) {
       const wait = diver.thinkMs - (Date.now() - started);
       if (wait > 0) await diver.page!.waitForTimeout(wait);
-      if (q === SHOT_AT && i === order.length - 2) {
-        await hostPage.waitForTimeout(1200);
+      if (staged && i === order.length - 2) {
+        // The host has missed once and is typing again: feedback, hint and tries are on screen.
+        const known = key.get((await prompt(hostPage).innerText()).trim())!;
+        const target = known.answers[0];
+        const near = /^\d/.test(target) ? "0" : target.length > 6 ? target.slice(0, Math.ceil(target.length / 2)) : target.slice(0, 2);
+        const verdict = await submitTyped(hostPage, near);
+        check(verdict !== "correct", `"${near}" is not taken for "${target}"`);
+        await hostPage.waitForSelector('[data-testid="answer-hint"]');
+        await hostPage.locator('[data-testid="answer-input"]').pressSequentially(target.slice(0, Math.max(2, target.length - 3)), { delay: 40 });
+        await guests[0].page!.locator('[data-testid="answer-input"]').pressSequentially(target.slice(0, 3), { delay: 40 });
+        await hostPage.waitForTimeout(900);
         await shot(hostPage, "04-question");
         await shot(guests[0].page!, "08-mobile-question");
+      }
+      if (hard && i === order.length - 2) {
+        await hostPage.waitForTimeout(900);
+        await shot(hostPage, "13-hard-question");
       }
       if (await answer(diver.page!, diver, key, random)) tally.set(diver.name, tally.get(diver.name)! + 1);
     }
     await Promise.all(divers.map((d) => d.page!.waitForSelector('[data-testid="outcome"]', { timeout: 20000 })));
     if (q === 0) {
-      const leaked = await hostPage.locator('[data-testid^="option-"][data-correct]').count();
-      check(leaked > 0, "the answer is shown once the question is closed");
+      const shown = await hostPage.locator('[data-testid^="option-"][data-correct], [data-testid="answer-text"]').count();
+      check(shown > 0, "the answer is shown once the question is closed");
     }
-    if (q === SHOT_AT) {
+    if (staged) {
       await hostPage.waitForTimeout(1300);
       await shot(hostPage, "05-reveal");
       await shot(guests[0].page!, "09-mobile-reveal");
@@ -184,6 +251,8 @@ async function multiplayerDive(browser: Browser) {
 
   await Promise.all(divers.map((d) => d.page!.waitForSelector('[data-testid="finale-title"]', { timeout: 20000 })));
   check(true, "every diver reached the finale");
+  const typedCount = types.filter((type) => type === "open").length;
+  check(typedCount > QUESTIONS / 2 && typedCount < QUESTIONS, `${typedCount}/${QUESTIONS} questions were typed, the rest multiple choice`);
   console.log("  correct answers:", Object.fromEntries(tally));
   await hostPage.waitForTimeout(900);
   await shot(hostPage, "06-finale");
@@ -199,13 +268,31 @@ async function multiplayerDive(browser: Browser) {
     check(cards === QUESTIONS && right === tally.get(diver.name), `${diver.name}'s sheet: ${right}/${cards} right`);
   }
 
-  const learner = guests[1];
+  // The diver with the most to go over, so the replay has typed cards in it.
+  const learner = guests[3];
   await learner.page!.getByRole("tab").first().click();
   await learner.page!.waitForTimeout(400);
   await shot(learner.page!, "07-revision-sheet", true);
   await shot(guests[0].page!, "10-mobile-revision");
   await learner.page!.getByRole("button", { name: L.practice }).click();
-  await learner.page!.locator('[role="dialog"] ul button').first().click();
+  const dialog = learner.page!.locator('[role="dialog"]');
+  // Skip ahead to a typed card: that is what most of a replay looks like.
+  await dialog.locator("h2").waitFor();
+  for (let card = 0; card < QUESTIONS; card++) {
+    if ((await dialog.locator('[data-testid="practice-input"]').count()) > 0) break;
+    if ((await dialog.locator("ul button").count()) === 0) break;
+    await dialog.locator("ul button").first().click();
+    await dialog.locator("button", { hasText: /Suivante|Next|Voir le résultat|See the result/ }).click();
+    await learner.page!.waitForTimeout(150);
+  }
+  const card = key.get((await dialog.locator("h2").innerText()).trim());
+  check(card !== undefined, "the replay asks a question of the dive again");
+  await dialog.locator('[data-testid="practice-input"]').fill("plouf");
+  await learner.page!.keyboard.press("Enter");
+  await dialog.locator('[data-testid="practice-input"]').fill(card!.answers[0].toUpperCase());
+  await learner.page!.keyboard.press("Enter");
+  await dialog.locator('[data-testid="practice-input"][disabled]').waitFor();
+  check(true, "a replayed question is answered by typing, with the same tolerance");
   await learner.page!.waitForTimeout(400);
   await shot(learner.page!, "11-practice");
   await learner.page!.keyboard.press("Escape");
@@ -227,17 +314,17 @@ async function multiplayerDive(browser: Browser) {
   await hostPage.getByRole("button", { name: L.rematch }).click();
   await hostPage.waitForURL((url) => /\/room\/[A-Z]{5}$/.test(url.pathname) && !url.pathname.endsWith(code));
   const nextCode = hostPage.url().slice(-5);
-  const follower = guests[2];
+  const follower = guests[1];
   await follower.page!.goBack();
   await follower.page!.getByRole("button", { name: L.joinNext }).click({ timeout: 15000 });
   await follower.page!.waitForURL(new RegExp(`/room/${nextCode}$`));
-  await hostPage.waitForFunction(() => document.querySelectorAll("section ul.grid > li").length === 2);
+  await hostPage.waitForFunction(() => document.querySelectorAll('[data-testid="player-list"] > li').length === 2);
   check(true, `rematch room ${nextCode} opened and joined`);
 
   for (const diver of divers) await diver.context!.close();
 }
 
-async function buildDecks(): Promise<string[]> {
+async function buildDecks(): Promise<{ files: string[]; lines: string[] }> {
   await mkdir(WORK_DIR, { recursive: true });
   const decks: { file: string; title: string; slides: [string, string[]][] }[] = [
     {
@@ -322,12 +409,12 @@ async function buildDecks(): Promise<string[]> {
     await pptx.writeFile({ fileName: file });
     files.push(file);
   }
-  return files;
+  return { files, lines: decks.flatMap((deck) => deck.slides.flatMap(([, bullets]) => bullets)) };
 }
 
 async function pptxDive(browser: Browser) {
   console.log("\n== Solo diver, two generated .pptx ==");
-  const files = await buildDecks();
+  const { files, lines } = await buildDecks();
   const diver: Diver = { name: "Kxyorin", avatarIndex: 6, skill: 1, thinkMs: 500 };
   const page = await open(browser, diver);
   await page.goto(`${BASE}/new`, { waitUntil: "networkidle" });
@@ -340,22 +427,39 @@ async function pptxDive(browser: Browser) {
   await page.waitForTimeout(400);
   await shot(page, "02-create");
 
-  await page.getByRole("button", { name: L.submit }).click();
+  await page.locator('[data-testid="create-room"]').click();
   await page.waitForURL(/\/room\/[A-Z]{5}$/, { timeout: 60000 });
   await page.locator("button", { hasText: /Lancer la plongée|Start the dive/ }).click();
 
   const random = seeded(3);
   const seen: string[] = [];
+  let typedRight = 0;
+  let typedAsked = 0;
   for (let q = 0; q < 5; q++) {
-    await page.waitForSelector('[data-testid="option-0"]:not([disabled])', { timeout: 20000 });
+    await page.waitForSelector(READY, { timeout: 20000 });
     const text = (await prompt(page).innerText()).trim();
-    const options = (await page.locator('[data-testid^="option-"]').allInnerTexts()).map((o) => o.replace(/\s+/g, " "));
     seen.push(text);
-    console.log(`  Q${q + 1}: ${text}\n      ${options.join(" | ")}`);
-    await answer(page, diver, new Map(), random);
+    if ((await questionType(page)) === "open") {
+      typedAsked++;
+      // A blank is the word taken out of a line of the slides: find the line, type the word.
+      const quoted = /[«“]\s*(.+?)\s*[»”]\s*$/.exec(text)?.[1] ?? "";
+      const [before, after] = quoted.split("_____");
+      const line = after === undefined ? undefined : lines.find((l) => l.startsWith(before) && l.endsWith(after));
+      const word = line?.slice(before.length, line.length - after.length).replace(/[.,;:!?]+$/, "") ?? "";
+      console.log(`  Q${q + 1}: ${text}\n      typed: ${word || "(pass)"}`);
+      if (word === "") await pass(page);
+      else if ((await submitTyped(page, word.toUpperCase())) === "correct") typedRight++;
+      else await pass(page);
+    } else {
+      const options = (await page.locator('[data-testid^="option-"]').allInnerTexts()).map((o) => o.replace(/\s+/g, " "));
+      console.log(`  Q${q + 1}: ${text}\n      ${options.join(" | ")}`);
+      await answer(page, diver, new Map(), random);
+    }
     await page.waitForSelector('[data-testid="outcome"]');
     await page.waitForSelector('[data-testid="outcome"]', { state: "detached", timeout: 20000 });
   }
+  check(typedAsked >= 1, `${typedAsked}/5 offline questions were typed`);
+  check(typedRight === typedAsked, "every missing word, typed in capitals, was counted right");
   check(new Set(seen).size === 5, "five different questions came out of the slides");
   await page.waitForSelector('[data-testid="finale-title"]');
   await page.getByRole("link", { name: L.review }).click();
@@ -367,14 +471,48 @@ async function pptxDive(browser: Browser) {
   await diver.context!.close();
 }
 
+async function soloStarterDive(browser: Browser) {
+  console.log("\n== Solo diver, one starter pack, no waiting room ==");
+  const key = answerKey(["ocean"], LANG);
+  const random = seeded(11);
+  const diver: Diver = { name: "Kxyorin", avatarIndex: 6, skill: 1, thinkMs: 500 };
+  const page = await open(browser, diver);
+  await page.goto(`${BASE}/new`, { waitUntil: "networkidle" });
+  await page.locator('[data-testid="source-starters"]').click();
+  await page.locator('[data-testid="starter-ocean"]').click();
+  await fillProfile(page, diver);
+  await page.locator('[aria-labelledby="question-count"] button').first().click();
+  await page.locator('[data-testid="create-solo"]').click();
+  await page.waitForURL(/\/room\/[A-Z]{5}$/);
+  await page.waitForSelector(READY, { timeout: 20000 });
+  check((await page.locator('[data-testid="room-code"]').count()) === 0, "a solo dive starts without a waiting room");
+
+  let right = 0;
+  for (let q = 0; q < 5; q++) {
+    await page.waitForSelector(READY, { timeout: 20000 });
+    if (await answer(page, diver, key, random)) right++;
+    await page.waitForSelector('[data-testid="outcome"][data-outcome="correct"]');
+    await page.waitForSelector('[data-testid="outcome"]', { state: "detached", timeout: 20000 });
+  }
+  check(right === 5, "five right answers, typed or picked");
+  await page.waitForSelector('[data-testid="finale-title"]');
+  await page.getByRole("link", { name: L.review }).click();
+  await page.getByRole("tab", { name: L.all }).click();
+  await page.waitForFunction(() => document.querySelectorAll('article[data-correct="true"]').length === 5);
+  check(true, "the solo revision sheet shows five right answers");
+  await diver.context!.close();
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/local/bin/google-chrome",
   args: ["--no-sandbox"],
 });
 try {
   if (SHOTS) await mkdir(SHOT_DIR, { recursive: true });
-  if (process.env.ONLY !== "pptx") await multiplayerDive(browser);
-  if (process.env.ONLY !== "sample") await pptxDive(browser);
+  const only = process.env.ONLY;
+  if (!only || only === "starters") await multiplayerDive(browser);
+  if (!only || only === "pptx") await pptxDive(browser);
+  if (!only || only === "solo") await soloStarterDive(browser);
   console.log("\nAll E2E checks passed.");
 } finally {
   await browser.close();

@@ -1,6 +1,7 @@
 /**
- * Records the README demo (docs/demo.gif): a four-player dive on the sample
- * deck, seen from the host's screen, cut down to its key moments.
+ * Records the README demo (docs/demo.gif): a four-player dive on a starter
+ * pack, seen from the host's screen, cut down to its key moments: a typed
+ * question, a multiple-choice one, the finale and a revision sheet.
  *
  *   npm run dev          # in one terminal
  *   npm run demo         # in another
@@ -11,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
-import { sampleQuestions } from "../src/lib/questions/sample";
+import { answerKey, pass, prompt, questionType, READY, submitTyped } from "./lib/play";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:4747";
 const FRAMES = path.resolve(".e2e/demo-frames");
@@ -20,7 +21,7 @@ const FPS = 10;
 const SIZE = { width: 1040, height: 720 };
 const QUESTIONS = 5;
 
-const key = new Map(sampleQuestions("en").map((q) => [q.prompt, q.options[q.answer]]));
+const key = answerKey(["ml"], "en");
 let frame = 0;
 
 /** Screenshots the page at a steady rate for `ms`. */
@@ -43,12 +44,50 @@ async function join(browser: Browser, code: string | null, name: string, avatar:
   return page;
 }
 
-async function pick(page: Page, right: boolean) {
-  const text = (await page.locator("h1").first().innerText()).trim();
+/** Answers the question on screen, right or wrong as asked. */
+async function play(page: Page, right: boolean) {
+  const known = key.get((await prompt(page).innerText()).trim());
+  if (!known) throw new Error("the demo met a question it has no answer for");
+  if ((await questionType(page)) === "open") {
+    if (right) await submitTyped(page, known.answers[0].toLowerCase());
+    else {
+      await submitTyped(page, "gradient");
+      await pass(page);
+    }
+    return;
+  }
   const options = page.locator('[data-testid^="option-"]');
-  const labels = (await options.allInnerTexts()).map((label) => label.replace(/^[A-D]\s*/, "").trim());
-  const answer = labels.indexOf(key.get(text) ?? "");
+  const labels = (await options.allInnerTexts()).map((label) => label.replace(/^[A-D]\s*/, "").replace(/\s*×\d+$/, "").trim());
+  const answer = labels.indexOf(known.answers[0]);
   await options.nth(right ? answer : (answer + 1) % labels.length).click();
+}
+
+/** Types like a person in a hurry: lower case, and two letters swapped when the word is long enough. */
+function hurried(answer: string): string {
+  const at = Math.floor(answer.length / 2);
+  const swappable = answer.length >= 9 && /^\p{L}{2}$/u.test(answer.slice(at, at + 2)) && answer[at] !== answer[at + 1];
+  return (swappable ? answer.slice(0, at) + answer[at + 1] + answer[at] + answer.slice(at + 2) : answer).toLowerCase();
+}
+
+/** The host answers a typed question on camera: a first try that falls short, then the answer with a typo. */
+async function typeOnCamera(page: Page) {
+  const known = key.get((await prompt(page).innerText()).trim());
+  if (!known) throw new Error("the demo met a question it has no answer for");
+  const target = known.answers[0];
+  const input = page.locator('[data-testid="answer-input"]');
+  if (target.length > 7) {
+    await Promise.all([
+      input.pressSequentially(target.slice(0, Math.ceil(target.length / 2)).toLowerCase(), { delay: 80 }),
+      film(page, 1200),
+    ]);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-testid="answer-hint"]');
+    await film(page, 1500);
+  }
+  const typed = hurried(target);
+  await Promise.all([input.pressSequentially(typed, { delay: 80 }), film(page, 300 + typed.length * 80)]);
+  await page.keyboard.press("Enter");
+  await film(page, 1200);
 }
 
 const browser = await chromium.launch({
@@ -62,7 +101,12 @@ try {
   const host = await join(browser, null, "Kxyorin", 6, SIZE);
   await host.locator('[aria-labelledby="question-count"] button', { hasText: String(QUESTIONS) }).first().click();
   await host.locator('[aria-labelledby="question-seconds"] button').first().click();
-  await host.getByRole("button", { name: "Try the sample deck" }).click();
+  await host.locator('[data-testid="source-starters"]').click();
+  await host.evaluate(() => window.scrollTo(0, 0));
+  await film(host, 700);
+  await host.locator('[data-testid="starter-ml"]').click();
+  await film(host, 1100);
+  await host.locator('[data-testid="create-room"]').click();
   await host.waitForURL(/\/room\/[A-Z]{5}$/);
   const code = host.url().slice(-5);
 
@@ -86,23 +130,36 @@ try {
   await host.locator("button", { hasText: "Start the dive" }).click();
   await film(host, 3900);
 
+  let typedShown = false;
+  let pickedShown = false;
   for (let q = 0; q < QUESTIONS; q++) {
-    await Promise.all([host, ...pages].map((p) => p.waitForSelector('[data-testid="option-0"]:not([disabled])', { timeout: 20000 })));
-    // Only the first two questions are shown; the others are played off camera.
-    const shown = q < 2;
-    const play = (async () => {
+    await Promise.all([host, ...pages].map((p) => p.waitForSelector(READY, { timeout: 20000 })));
+    // One typed question and one multiple-choice question are shown; the others are played off camera.
+    const typed = (await questionType(host)) === "open";
+    const shown = typed ? !typedShown : !pickedShown;
+    if (shown && typed) typedShown = true;
+    if (shown && !typed) pickedShown = true;
+
+    const others = (async () => {
       const started = Date.now();
       for (const [i, guest] of guests.entries()) {
         await pages[i].waitForTimeout(Math.max(0, (shown ? guest.delay : 200) - (Date.now() - started)));
-        await pick(pages[i], guest.right[q]);
+        // On camera the slowest guest waits for the host, so the host's answer is seen locking in.
+        if (shown && typed && i === guests.length - 1) await host.waitForSelector('[data-testid="answer-input"][disabled]');
+        await play(pages[i], guest.right[q]);
       }
-      await host.waitForTimeout(shown ? 700 : 100);
-      await pick(host, q !== 3);
     })();
-    if (shown) await film(host, 3000);
-    await play;
+    if (shown && typed) {
+      await film(host, 1500);
+      await typeOnCamera(host);
+    } else {
+      if (shown) await film(host, 3000);
+      else await host.waitForTimeout(700);
+      await play(host, q !== 3);
+    }
+    await others;
     await host.waitForSelector('[data-testid="outcome"]');
-    if (shown) await film(host, q === 0 ? 4200 : 3200);
+    if (shown) await film(host, typed ? 4000 : 3200);
     await host.waitForSelector('[data-testid="outcome"]', { state: "detached", timeout: 20000 });
   }
 

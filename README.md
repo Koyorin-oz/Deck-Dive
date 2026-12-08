@@ -4,7 +4,7 @@
 
 <br />
 
-**Turn your lecture PowerPoints into a multiplayer quiz race to the bottom of the ocean.**<br />
+**Turn your lecture PowerPoints into a typed-answer quiz race to the bottom of the ocean, solo or with your class.**<br />
 **When the dive ends, every player leaves with a personal revision sheet.**
 
 <br />
@@ -27,17 +27,21 @@
 
 <br />
 
-<img src="docs/demo.gif" alt="A four-player dive: lobby, countdown, two questions, the podium and a revision sheet" width="880" />
+<img src="docs/demo.gif" alt="A four-player dive: starter pack, lobby, a typed question, a multiple-choice question, the podium and a revision sheet" width="880" />
 
-<sub>A four-player dive on the sample deck, from the lobby to a revision sheet.</sub>
+<sub>A four-player dive on a starter pack: a typed answer with a typo, a hard multiple-choice question, the podium and a revision sheet.</sub>
 
 </div>
 
 ## Overview
 
-DeckDive is a real-time quiz game for revising a course with your class.
+DeckDive is a real-time quiz game for revising a course, alone or with your class.
 
-The host drops up to **5 `.pptx` files**, the app writes questions from the slides, and everyone joins with a 5-letter code or a QR code. Each question is timed. A right answer sinks you deeper, a fast right answer sinks you deeper still, and a wrong one leaves you where you are. The deepest diver wins, and a perfect game lands exactly on the floor of the Challenger Deep, 10,935 m down.
+The host drops up to **5 `.pptx` files**, or picks a built-in **starter pack** when there is no deck at hand. The app writes questions from the slides, and everyone joins with a 5-letter code or a QR code. A solo dive starts in one click, with the same game.
+
+**Most answers are typed, not picked.** Spelling slips, missing accents and capitals are forgiven, and an answer given in English on a French course (or the other way round) counts. You get three tries and a hint. Only the hardest questions, the ones whose answer is a sentence, switch to multiple choice.
+
+Each question is timed. A right answer sinks you deeper, a fast right answer sinks you deeper still, and a wrong one leaves you where you are. The deepest diver wins, and a perfect game lands exactly on the floor of the Challenger Deep, 10,935 m down.
 
 Then comes the part that makes it a study tool: **every player gets their own revision sheet** with what they got wrong, the correction, the slide each question came from, and a mode to replay their mistakes until they stick.
 
@@ -47,17 +51,17 @@ Then comes the part that makes it a study tool: **every player gets their own re
   <tr>
     <td width="50%" valign="top">
       <img src="docs/preview/02-create.png" alt="Create a dive" />
-      <p><b>1. Drop your decks.</b> Up to 5 PowerPoint files, read in your browser. Pick 5 to 20 questions and 15, 25 or 40 seconds each.</p>
+      <p><b>1. Drop your decks, or grab a starter.</b> Up to 5 PowerPoint files, read in your browser, or ready-made packs. Pick 5 to 20 questions and 15, 25 or 40 seconds each.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/preview/03-lobby.png" alt="Lobby" />
-      <p><b>2. Invite the class.</b> Share the code, the link or the QR code. No account, up to 40 divers.</p>
+      <p><b>2. Invite the class, or dive solo.</b> Share the code, the link or the QR code. No account, up to 40 divers. "Play solo" skips the waiting room.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="docs/preview/05-reveal.png" alt="Reveal" />
-      <p><b>3. Answer fast, sink deep.</b> After each question: the right answer, the correction, the source slide and how the room voted.</p>
+      <p><b>3. Type fast, sink deep.</b> After each question: the expected answer, whether yours was counted, the correction, the source and what the room tried.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/preview/07-revision-sheet.png" alt="Revision sheet" />
@@ -73,13 +77,19 @@ Then comes the part that makes it a study tool: **every player gets their own re
 | **Questions** | Your decks, your questions | Titles, bullet points, tables and speaker notes are read from up to 5 `.pptx` files. |
 | | Files stay on your device | Decks are unzipped and parsed in the browser. Only the slide text is sent to write the questions. |
 | | AI or offline generation | Any OpenAI-compatible API (Groq by default) writes the questions. Without a key, a built-in generator builds them from the slide text. |
-| | Sample deck | A hand-written Machine Learning deck in French and English, to try a dive in one click. |
-| **Play** | Live multiplayer | Up to 40 divers per room. Join by code, link or QR code. |
+| | Starter packs | Five hand-written packs in French and English (Machine Learning, Networking, Databases, Algorithms, Ocean trivia), to play with no PowerPoint. Pick one or mix up to five. |
+| **Answers** | Typed by default | About three questions in four are answered by typing a term, a name or a number. |
+| | Typo-tolerant grading | Case, accents, punctuation and articles are ignored, and a few typos are forgiven, more of them in longer answers. A different number, another acronym or the opposite word ("supervised" for "unsupervised") is still wrong. |
+| | Either language counts | Each question accepts synonyms, short forms and the translation: `overfitting` is right on a French course that expects `surapprentissage`. |
+| | Three tries and a hint | A miss tells you if you are close, shows the shape of the answer (`r•••••••`) and lets you try again. Skip when you are stuck. |
+| | Multiple choice for the hard ones | Questions whose answer is a sentence or a piece of reasoning keep four options. |
+| **Play** | Solo or multiplayer | The same game either way: timer, depth, podium, rematch and revision sheet. Solo starts without a waiting room. |
+| | Live multiplayer | Up to 40 divers per room. Join by code, link or QR code. |
 | | Speed scoring | 50 points for a right answer plus up to 50 for speed. The question closes early once everyone has answered. |
 | | Live water column | Every diver's sprite sinks through five ocean zones as the scores move. |
 | | Podium and rematch | Winner, podium and ranking. "Dive again" reuses the decks with questions the room has not seen. |
-| **Revise** | Personal revision sheet | Your pick, the right answer, the correction, the source deck and slide, and the room's success rate. |
-| | Replay my mistakes | An untimed practice run on the questions you missed, with shuffled options. |
+| **Revise** | Personal revision sheet | What you typed or picked, the right answer and every accepted form, the correction, the source deck and slide, and the room's success rate. |
+| | Replay my mistakes | An untimed practice run on the questions you missed, typed again with the same tolerance. |
 | | Print or save as PDF | A print stylesheet turns the sheet into a clean handout. |
 | | Personal link | Open your sheet on another device with a private link. |
 | **Experience** | French and English | Interface in both languages. Questions follow the language of the slides. |
@@ -90,9 +100,11 @@ Then comes the part that makes it a study tool: **every player gets their own re
 
 ```text
 points = 50 + round(50 × time left ÷ time allowed)     right answer, 100 at most
-points = 0                                             wrong answer or no answer
+points = 0                                             wrong answer, skip or no answer
 depth  = total points ÷ (questions × 100) × 10,935 m
 ```
+
+On a typed question the clock keeps running between tries: a right answer on the second try scores for the time it took to get there.
 
 | Zone | Depth |
 |---|---|
@@ -143,7 +155,8 @@ sequenceDiagram
         S-->>P: Public state (no answer until the reveal)
     end
     P->>S: POST /api/rooms/CODE/answer
-    S->>D: Store the first answer, score it against the DB clock
+    S->>D: Judge the typed answer or the pick, score it against the DB clock
+    S-->>P: Verdict (right, close or wrong), and a hint after a miss
     Note over S,P: Last reveal over: phase = finished
     P->>S: GET /api/rooms/CODE/review
     S-->>P: Personal revision sheet
@@ -155,7 +168,9 @@ sequenceDiagram
 
 **One clock.** Deadlines and answer times come from the database's `now()`. Each client measures its offset to that clock on every poll and draws its timer against it, so all screens count down together even when a phone's clock is wrong.
 
-**The answer cannot leak.** The correct option and the explanation are only sent once the question is closed. Scores for the open question stay frozen until the reveal, so the ranking cannot tell you who was right. The revision sheet stays sealed until the dive is finished. These rules live in one pure function, `buildPublicState`, covered by unit tests.
+**The answer cannot leak.** The correct option, the accepted answers and the explanation are only sent once the question is closed. Typed answers are judged on the server, and what other players typed is shown at the reveal, never before. Scores for the open question stay frozen until the reveal, so the ranking cannot tell you who was right. The revision sheet stays sealed until the dive is finished. These rules live in one pure function, `buildPublicState`, covered by unit tests.
+
+**Grading what people type.** A typed answer is compared with every accepted form of the expected one after both are reduced to bare letters and digits: no case, accents, punctuation, articles or spaces. A Damerau-Levenshtein distance then allows 0 to 3 typos depending on length, with a swap of two neighbouring letters counted once. Three guards keep tolerance from turning into wrong answers: numbers are compared as numbers (`32 bits` is `32`, `33` is not), acronyms and the digits inside a name must match exactly (`UDP` is not `TCP`, `IPv6` is not `IPv4`), and a negation or an opposite prefix is never read as a typo (`non supervisé`, `underfitting`). An answer that falls just short is reported as "close" and can be retried. The matcher is one pure module shared by the server and the practice mode, with its own test suite.
 
 **Decks never leave the browser.** A `.pptx` is a zip of XML. The client unzips only the slide, notes and relationship parts, follows the presentation's slide order, and extracts titles, paragraphs and tables. The server receives plain text under a size cap.
 
@@ -171,7 +186,7 @@ sequenceDiagram
 | Interface | Tailwind CSS 4, shadcn/ui on Base UI, lucide icons, VT323 and Geist fonts, WebAudio sound effects |
 | Data | PostgreSQL in production, PGlite (Postgres in WASM) locally, same SQL and migrations |
 | Parsing | fflate, for in-browser `.pptx` extraction |
-| Questions | Any OpenAI-compatible chat completions API, plus an offline generator |
+| Questions | Any OpenAI-compatible chat completions API, an offline generator, hand-written starter packs |
 | Quality | Vitest, a Playwright script that plays whole dives in several browsers, ESLint, GitHub Actions |
 
 ## Getting started
@@ -185,7 +200,7 @@ npm install
 npm run dev
 ```
 
-Open the address printed in the terminal (port 4747). No setup is needed: the app creates a local database in `.pglite/` on first use and generates questions offline. Click **Try the sample deck** to play straight away.
+Open the address printed in the terminal (port 4747). No setup is needed: the app creates a local database in `.pglite/` on first use and generates questions offline. To play straight away, open **Starters** on the create page, pick a pack and press **Play solo**.
 
 ### AI question generation (optional)
 
@@ -217,8 +232,8 @@ GROQ_API_KEY=your-key
 |---|---|
 | `npm run dev` | Development server |
 | `npm run build` | Production build, then database migrations when `DATABASE_URL` is set |
-| `npm test` | Unit tests: engine, question generation, PPTX parsing, AI client |
-| `npm run e2e` | Plays a five-player dive and a `.pptx` dive in Chrome against the dev server. `SHOTS=1` refreshes the screenshots. |
+| `npm test` | Unit tests: engine, answer matching, question generation, starter packs, PPTX parsing, AI client |
+| `npm run e2e` | Plays a five-player dive, a `.pptx` dive and a solo dive in Chrome against the dev server. `SHOTS=1` refreshes the screenshots. |
 | `npm run demo` | Re-records `docs/demo.gif` (needs ffmpeg) |
 | `npm run lint` / `npm run typecheck` | Static checks |
 
@@ -240,8 +255,9 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 ```text
 ├── migrations/               SQL schema (rooms, players, answers, rate limits)
 ├── scripts/
-│   ├── e2e.mts               Plays full multiplayer dives in real browsers, refreshes screenshots
+│   ├── e2e.mts               Plays full dives in real browsers, refreshes screenshots
 │   ├── demo.mts              Records the README demo
+│   ├── lib/play.ts           The scripted players both of them use
 │   └── migrate.mjs           Applies migrations in production
 ├── src/
 │   ├── app/
@@ -251,20 +267,20 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 │   │   │   └── review/       Personal revision sheet
 │   │   └── api/rooms/        create · state · join · start · answer · review · rematch
 │   ├── components/
-│   │   ├── create/           Dropzone, settings, player fields
-│   │   ├── game/             Lobby, dive screen, depth gauge, finale
+│   │   ├── create/           Dropzone, starter picker, settings, player fields
+│   │   ├── game/             Lobby, dive screen, answer box, depth gauge, finale
 │   │   ├── review/           Revision sheet, question cards, practice mode
 │   │   ├── sea/              Pixel sprites and animated backdrop
 │   │   └── ui/               shadcn/ui primitives
 │   ├── hooks/                Room polling, server clock, profile
 │   └── lib/
-│       ├── game/             Pure engine: state machine, scoring, review (unit tested)
+│       ├── game/             Pure engine: state machine, scoring, answer matching, review (unit tested)
 │       ├── pptx/             In-browser PowerPoint text extraction
-│       ├── questions/        AI generator, offline generator, sample deck
+│       ├── questions/        AI generator, offline generator, starter packs
 │       ├── server/           Postgres store, rate limits, request helpers
 │       ├── client/           API client, local storage, sound
 │       └── i18n/             French and English messages
-└── tests/                    Engine, question generation, PPTX parsing, AI client
+└── tests/                    Engine, answer matching, question generation, PPTX parsing, AI client
 ```
 
 </details>
@@ -274,7 +290,11 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 <table>
   <tr>
     <td width="50%"><img src="docs/preview/01-home.png" alt="Home screen" /><p align="center"><sub>Home</sub></p></td>
-    <td width="50%"><img src="docs/preview/04-question.png" alt="A timed question with the live depth gauge" /><p align="center"><sub>A question, and the water column</sub></p></td>
+    <td width="50%"><img src="docs/preview/12-starters.png" alt="Starter packs on the create page" /><p align="center"><sub>Starter packs</sub></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/preview/04-question.png" alt="A typed question: a near miss, a hint and two tries left" /><p align="center"><sub>A typed question: close, with a hint and two tries left</sub></p></td>
+    <td width="50%"><img src="docs/preview/13-hard-question.png" alt="A hard question in multiple choice" /><p align="center"><sub>A hard one, in multiple choice</sub></p></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/preview/06-finale.png" alt="Finale with the podium" /><p align="center"><sub>The winner</sub></p></td>
@@ -294,12 +314,12 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 
 ## Status and roadmap
 
-Working end to end: deck parsing, AI and offline generation, multiplayer rooms, scoring, podium, rematch, revision sheets, practice mode and printing. Rooms and their sheets are kept for 7 days.
+Working end to end: deck parsing, AI and offline generation, starter packs, typed answers with tolerant grading, solo and multiplayer rooms, scoring, podium, rematch, revision sheets, practice mode and printing. Rooms and their sheets are kept for 7 days.
 
 Next ideas:
 
+- An elimination party mode: lives, a ticking timer passed from player to player, last diver afloat wins
 - PDF and Google Slides import
-- Free-text answers
 - Team mode
 - Exporting mistakes to Anki
 
