@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "db:migrate": "node scripts/migrate.mjs",
-    "e2e": "tsx scripts/e2e.mts"
+    "e2e": "tsx scripts/e2e.mts",
+    "demo": "tsx scripts/demo.mts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
