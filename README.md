@@ -204,7 +204,9 @@ Open the address printed in the terminal (port 4747). No setup is needed: the ap
 
 ### AI question generation (optional)
 
-Copy `.env.example` to `.env.local` and set a key. [Groq](https://console.groq.com) has a free tier and is the default provider.
+Copy `.env.example` to `.env.local` and set a key. [Groq](https://console.groq.com/keys) has a free tier and is the default provider: create a key there and nothing else needs to be configured. That is Groq with a "q", the inference provider, not the Grok chatbot.
+
+The key is optional. Without one, starter packs play as they are and decks go through the offline generator.
 
 ```env
 GROQ_API_KEY=your-key
@@ -239,11 +241,26 @@ GROQ_API_KEY=your-key
 
 ## Deployment
 
-DeckDive needs a Node host for Next.js and a Postgres database.
+DeckDive needs two things: a host that runs Next.js and a Postgres database. The AI key is optional.
 
-1. Create a Postgres database and set `DATABASE_URL` on the host. On serverless hosts, use the provider's pooled connection string.
-2. Set `GROQ_API_KEY` if you want AI-written questions.
-3. Build with `npm run build`. The build applies the SQL migrations to the database.
+| Variable | Needed | Where it comes from |
+|---|---|---|
+| `DATABASE_URL` | Yes | Any Postgres. On serverless hosts, use the provider's pooled connection string. |
+| `DATABASE_URL_UNPOOLED` | No | A direct connection for the migrations, when `DATABASE_URL` goes through a pooler. |
+| `GROQ_API_KEY` | No | [console.groq.com/keys](https://console.groq.com/keys). Without it, questions are built offline. |
+
+`npm run build` builds the app and then applies the SQL migrations to the database, so there is no separate setup step.
+
+### A free setup: Vercel and Neon
+
+1. Sign in to [Vercel](https://vercel.com/new) with GitHub and import the repository. The framework is detected, keep the default settings.
+2. In the project, open **Storage**, create a **Neon** Postgres database and connect it to the project. This sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for you: check that both are listed under **Settings → Environment Variables**.
+3. Optional: in **Settings → Environment Variables**, add `GROQ_API_KEY`.
+4. Redeploy so the build sees the variables. The build log ends with `migrate: applied 001_init.sql`.
+
+Any other pair works the same way, for instance Render or Railway with their own Postgres: set `DATABASE_URL`, build with `npm run build`, start with `npm start`.
+
+### Without a database
 
 Without `DATABASE_URL`, a production build keeps rooms in the memory of one process, and they are lost when it restarts. That is enough to try a single server started with `npm start`. It does not work on serverless hosting, where each function instance would see different rooms.
 
