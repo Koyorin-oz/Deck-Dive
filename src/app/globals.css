@@ -472,6 +472,13 @@
     top: 68px;
   }
 
+  /* On a phone, a game's answer dock takes the whole bottom edge. */
+  @media (max-width: 1023px) {
+    [data-hud] .repo-link {
+      display: none;
+    }
+  }
+
   /* The round timer of the answer dock. */
   .sonar {
     position: relative;

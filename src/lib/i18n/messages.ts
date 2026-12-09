@@ -352,6 +352,8 @@ const fr = {
   "review.winner.party": "Vainqueur : {name}",
   "review.mode": "Mode",
   "party.share": "partage le code · la lanterne s'allume quand tu veux",
+  "nav.repo": "Voir le code sur GitHub",
+  "nav.repo.short": "GitHub",
 } as const;
 
 export type MessageKey = keyof typeof fr;
@@ -706,6 +708,8 @@ const en: Record<MessageKey, string> = {
   "review.winner.party": "Winner: {name}",
   "review.mode": "Mode",
   "party.share": "share the code · the lantern is lit when you say so",
+  "nav.repo": "View the code on GitHub",
+  "nav.repo.short": "GitHub",
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { fr, en };
