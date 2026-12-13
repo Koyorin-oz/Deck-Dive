@@ -406,9 +406,26 @@ DeckDive is a tribute to [Krillion](https://krillion.io), a deep-sea trivia game
 
 [MIT](LICENSE)
 
+## Builders
+
+<table>
+  <tr>
+    <td align="center" width="160">
+      <a href="https://github.com/Koyorin-oz"><img src="https://github.com/Koyorin-oz.png?size=160" width="96" height="96" alt="Kxyorin" /></a><br />
+      <a href="https://github.com/Koyorin-oz"><b>Kxyorin</b></a><br />
+      <sub>@Koyorin-oz</sub>
+    </td>
+    <td align="center" width="160">
+      <a href="https://github.com/oomxxrr"><img src="docs/builders/oomxxrr.svg" width="96" height="96" alt="oomxxrr, as a pixel squid" /></a><br />
+      <a href="https://github.com/oomxxrr"><b>Omar</b></a><br />
+      <sub>@oomxxrr</sub>
+    </td>
+  </tr>
+</table>
+
 <div align="center">
 <br />
 <img src="src/app/icon.svg" width="48" alt="DeckDive anglerfish" />
 <br />
-<sub>Built by <a href="https://github.com/Koyorin-oz">Kxyorin</a></sub>
+<sub>Built by <a href="https://github.com/Koyorin-oz">Kxyorin</a> and <a href="https://github.com/oomxxrr">oomxxrr</a></sub>
 </div>
