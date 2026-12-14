@@ -61,7 +61,7 @@ Then comes the part that makes it a study tool: **every player gets their own re
     </td>
     <td width="50%" valign="top">
       <img src="docs/preview/03-lobby.png" alt="Lobby" />
-      <p><b>2. Invite the class, or dive solo.</b> Share the code, the link or the QR code. No account, up to 40 divers. "Play solo" skips the waiting room.</p>
+      <p><b>2. Invite the class, or dive solo.</b> Share the code, the link or the QR code. Players join with no account, up to 40 divers. "Play solo" skips the waiting room.</p>
     </td>
   </tr>
   <tr>
@@ -130,6 +130,35 @@ The set changes at midnight, Paris time. The AI writes it the evening before (a 
 DeckDive #12 🦑 -6 820 m
 💎🟦🟨🟧🟩⬛🟦
 ```
+
+## Accounts and Pro
+
+Players never need an account: joining a room by code, link or QR code stays open to anyone. Opening a dive takes one, so the daily count follows a person rather than a browser.
+
+Signing in is passwordless: a one-time link sent by email (valid 15 minutes), or Google. The first sign-in opens the account. Sessions last 30 days in an `httpOnly` cookie, and only SHA-256 hashes of session and link secrets are stored.
+
+| | Free | Pro ($4.99 a month) |
+|---|---|---|
+| Dives opened per day | 3 (the Daily Dive and rooms you join do not count) | Unlimited |
+| Decks per dive | 5 | 10 |
+| Questions per dive | up to 20 | up to 30 |
+| Daily Dive archive | Today only | Every past day |
+
+The day turns at midnight in Paris, like the Daily Dive. Pro also has a fair-use cap of 15 AI-written dives a day, never shown as a limit: past it, that account's dives use the offline generator. Payment, invoices and cancellation go through Stripe Checkout and the Stripe customer portal. A webhook keeps the plan in step with the subscription, with a day of grace after each paid period.
+
+**Without any sign-in method the site keeps the old open behaviour.** When neither Resend nor Google is configured on a production deployment, anyone may open a dive with the Free sizes and no daily count, so a fresh deployment is never locked. On a local copy the email method is always on: no email is sent, the sign-in page shows a button that opens the link, and the server log prints it.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `RESEND_API_KEY` | none | Sends sign-in emails through [Resend](https://resend.com). |
+| `EMAIL_FROM` | `DeckDive <onboarding@resend.dev>` | Sender address, for instance `DeckDive <login@deck-dive.com>`. Its domain must be verified in Resend: the default sender only delivers to your own Resend address. |
+| `EMAILS_DAILY_LIMIT` | `100` | Sign-in emails per day across all users, to stay under the Resend quota (100 a day on the free plan). |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | none | Google sign-in. Create an OAuth client of type "Web application" in Google Cloud and register the redirect URI `https://<site>/api/auth/google/callback`. |
+| `STRIPE_SECRET_KEY` | none | Stripe API key (`sk_live_…` or `sk_test_…`). |
+| `STRIPE_PRICE_ID` | none | A recurring monthly price of $4.99 (`price_…`). |
+| `STRIPE_WEBHOOK_SECRET` | none | Signing secret (`whsec_…`) of a webhook endpoint at `https://<site>/api/billing/webhook` listening to `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted`. |
+
+Pro is offered only when all three Stripe variables are set. Also turn on the customer portal in the Stripe dashboard (**Settings → Billing → Customer portal**), with cancellation allowed: the "Manage my subscription" button opens it.
 
 ## Features
 
@@ -297,6 +326,10 @@ GROQ_API_KEY=your-key
 | `ROOMS_DAILY_LIMIT` | `3000` | Dives created per day across all users. |
 | `DATABASE_URL` | none | Postgres connection string. Leave empty locally to use PGlite. |
 | `CRON_SECRET` | none | Lets the Vercel Cron job write tomorrow's Daily Dive ahead of time. Without it, the first diver of the day triggers the writing. |
+| `SITE_URL` | Vercel production domain | Public address used in link previews and in sign-in links. |
+| `RESEND_API_KEY`, `EMAIL_FROM`, `EMAILS_DAILY_LIMIT` | none, Resend's test sender, `100` | Email sign-in. See [Accounts and Pro](#accounts-and-pro). |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | none | Google sign-in. |
+| `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET` | none | Selling Pro. |
 
 ### Scripts
 
@@ -304,7 +337,7 @@ GROQ_API_KEY=your-key
 |---|---|
 | `npm run dev` | Development server |
 | `npm run build` | Production build, then database migrations when `DATABASE_URL` is set |
-| `npm test` | Unit tests: engine, Lantern Party, answer matching, question generation, starter packs, PPTX parsing, AI client |
+| `npm test` | Unit tests: engine, Lantern Party, answer matching, question generation, starter packs, PPTX parsing, AI client, accounts and billing |
 | `npm run e2e` | Plays a five-player dive, a `.pptx` dive, a solo dive and a three-player Lantern Party in Chrome against the dev server. `ONLY=starters`, `pptx`, `solo` or `party` plays one of them. `SHOTS=1` refreshes the screenshots. When the server has an AI key, the `.pptx` dive plays questions written by the model. |
 | `npm run demo` | Re-records `docs/demo.gif` (needs ffmpeg) |
 | `npm run lint` / `npm run typecheck` | Static checks |
@@ -318,7 +351,16 @@ DeckDive needs two things: a host that runs Next.js and a Postgres database. The
 | `DATABASE_URL` | Yes | Any Postgres. On serverless hosts, use the provider's pooled connection string. |
 | `DATABASE_URL_UNPOOLED` | No | A direct connection for the migrations, when `DATABASE_URL` goes through a pooler. |
 | `GROQ_API_KEY` | No | [console.groq.com/keys](https://console.groq.com/keys). Without it, questions are built offline. |
-| `SITE_URL` | No | Public address used in link previews. On Vercel it defaults to the project's production domain. |
+| `SITE_URL` | No | Public address used in link previews and sign-in links. On Vercel it defaults to the project's production domain. |
+| `RESEND_API_KEY` | For accounts | [resend.com/api-keys](https://resend.com/api-keys). Turns on email sign-in, and with it accounts and the daily count. |
+| `EMAIL_FROM` | With Resend | A sender on a domain verified in Resend (**Domains**), for instance `DeckDive <login@deck-dive.com>`. |
+| `EMAILS_DAILY_LIMIT` | No | Daily cap on sign-in emails, `100` by default. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | No | [Google Cloud console](https://console.cloud.google.com/apis/credentials), an OAuth client "Web application" with the redirect URI `https://<site>/api/auth/google/callback`. |
+| `STRIPE_SECRET_KEY` | For Pro | [dashboard.stripe.com/apikeys](https://dashboard.stripe.com/apikeys). |
+| `STRIPE_PRICE_ID` | For Pro | A product with a recurring price of $4.99 per month. |
+| `STRIPE_WEBHOOK_SECRET` | For Pro | **Developers → Webhooks**: endpoint `https://<site>/api/billing/webhook`, events `checkout.session.completed` and `customer.subscription.created`, `.updated`, `.deleted`. Also enable the customer portal. |
+
+With no sign-in variable, a deployment keeps the old open behaviour: anyone can open a dive, with no account and no daily count.
 
 `npm run build` builds the app and then applies the SQL migrations to the database, so there is no separate setup step.
 
@@ -326,7 +368,7 @@ DeckDive needs two things: a host that runs Next.js and a Postgres database. The
 
 1. Sign in to [Vercel](https://vercel.com/new) with GitHub and import the repository. The framework is detected, keep the default settings.
 2. In the project, open **Storage**, create a **Neon** Postgres database and connect it to the project. This sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for you: check that both are listed under **Settings → Environment Variables**.
-3. Optional: in **Settings → Environment Variables**, add `GROQ_API_KEY`.
+3. Optional: in **Settings → Environment Variables**, add `GROQ_API_KEY`, then the sign-in and Stripe variables from the table above for accounts and Pro.
 4. Redeploy so the build sees the variables. The build log lists each migration it applied, starting with `migrate: applied 001_init.sql`.
 
 Any other pair works the same way, for instance Render or Railway with their own Postgres: set `DATABASE_URL`, build with `npm run build`, start with `npm start`.
