@@ -10,6 +10,7 @@ import { useAnimatedNumber, useSecondsLeft, useServerClock } from "@/hooks/use-c
 import { api, errorKey } from "@/lib/client/api";
 import { sfx } from "@/lib/client/sound";
 import { MAX_POINTS, TRENCH_DEPTH_M } from "@/lib/game/constants";
+import { tierOfPoints } from "@/lib/game/daily";
 import type { AvatarId, PublicState } from "@/lib/game/types";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { useI18n } from "@/lib/i18n/provider";
@@ -45,6 +46,20 @@ function tierFor(points: number): Tier {
   if (points >= 75) return { name: "tier.3.name", line: "tier.3.line", creature: "squid", tone: "text-violet", glow: "rgb(157 123 255 / 0.6)" };
   if (points >= 60) return { name: "tier.2.name", line: "tier.2.line", creature: "fish", tone: "text-lumen", glow: "rgb(77 227 255 / 0.55)" };
   return { name: "tier.1.name", line: "tier.1.line", creature: "turtle", tone: "text-plankton", glow: "rgb(143 163 196 / 0.45)" };
+}
+
+const RARITY: Omit<Tier, "name" | "line">[] = [
+  { creature: "turtle", tone: "text-plankton", glow: "rgb(143 163 196 / 0.45)" },
+  { creature: "fish", tone: "text-lumen", glow: "rgb(77 227 255 / 0.55)" },
+  { creature: "jelly", tone: "text-kelp", glow: "rgb(110 231 183 / 0.55)" },
+  { creature: "squid", tone: "text-violet", glow: "rgb(157 123 255 / 0.6)" },
+  { creature: "angler", tone: "text-gold", glow: "rgb(255 209 102 / 0.6)" },
+];
+
+/** A right Daily Dive answer is named after how rare it was. */
+function rarityFor(points: number): Tier {
+  const tier = tierOfPoints(points) ?? 0;
+  return { ...RARITY[tier], name: `rarity.${tier}.name` as MessageKey, line: `rarity.${tier}.line` as MessageKey };
 }
 
 /** The readouts at the top of a dive, the ruler on its right edge and your creature in the water. */
@@ -191,7 +206,9 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
   const tried = open ? (state.you?.attempts ?? 0) > 0 : choice !== null;
   const outcome = reveal ? (me?.last?.correct ? "correct" : tried ? "wrong" : "timeout") : null;
   const points = me?.last?.points ?? 0;
-  const tier = outcome === null ? null : outcome === "correct" ? tierFor(points) : MISSED[outcome];
+  const daily = state.daily !== null;
+  const tier =
+    outcome === null ? null : outcome === "correct" ? (daily ? rarityFor : tierFor)(points) : MISSED[outcome];
   const yours = open ? (state.you?.text ?? null) : choice !== null ? question.options[choice] : null;
   const sunk = Math.round((points / (state.questionCount * MAX_POINTS)) * TRENCH_DEPTH_M);
   const last = state.qIndex + 1 >= state.questionCount;
@@ -322,7 +339,9 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
               <h1 className="font-display text-xl leading-snug text-drift">{question.prompt}</h1>
               {reveal.answerText !== null && (
                 <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span className="font-display text-lg tracking-[0.22em] text-kelp uppercase">{t("reveal.answer")}</span>
+                  <span className="font-display text-lg tracking-[0.22em] text-kelp uppercase">
+                    {t(daily ? "reveal.gem" : "reveal.answer")}
+                  </span>
                   <span data-testid="answer-text" className="font-display text-4xl leading-none text-foam">
                     {reveal.answerText}
                   </span>
@@ -358,7 +377,9 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
               )}
               {reveal.explanation !== "" && (
                 <p className="font-display text-xl leading-snug text-foam/90">
-                  <span className="mr-2 text-lg tracking-[0.22em] text-lumen uppercase">{t("reveal.why")}</span>
+                  <span className="mr-2 text-lg tracking-[0.22em] text-lumen uppercase">
+                    {t(daily ? "reveal.common" : "reveal.why")}
+                  </span>
                   {reveal.explanation}
                 </p>
               )}

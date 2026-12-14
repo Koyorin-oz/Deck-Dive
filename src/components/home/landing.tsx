@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { Sprite } from "@/components/sea/sprite";
+import { useDaily } from "@/hooks/use-daily";
 import { useScene } from "@/hooks/use-scene";
+import { dailyLogStore } from "@/lib/client/daily";
+import { useLocalStore } from "@/lib/client/local-store";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { useI18n } from "@/lib/i18n/provider";
 
@@ -10,8 +13,12 @@ const RULES: MessageKey[] = ["home.how.1", "home.how.2", "home.how.3", "home.how
 
 /** One fixed screen: the title in the sky, the way in under the boat. */
 export function Landing() {
-  const { t } = useI18n();
+  const { t, n } = useI18n();
   useScene({ waterline: "55vh", depth: 0 });
+  const daily = useDaily();
+  const log = useLocalStore(dailyLogStore);
+  const today = daily ? log?.[daily.today] : undefined;
+  const played = today?.rounds ? today : null;
 
   return (
     <div className="relative flex min-h-dvh flex-col">
@@ -39,6 +46,30 @@ export function Landing() {
               ))}
             </ol>
           </details>
+
+          <Link
+            href="/daily"
+            data-testid="home-daily"
+            className="group relative mb-2 flex w-full max-w-[440px] cursor-pointer items-center gap-3 bg-shallow/95 px-3 py-4 text-left outline-none shadow-[0_0_0_2px_var(--color-abyss),0_0_0_4px_var(--color-gold),0_0_18px_rgb(255_209_102/0.25)] transition-shadow hover:shadow-[0_0_0_2px_var(--color-abyss),0_0_0_4px_var(--color-coral),0_0_18px_rgb(255_93_143/0.3)] focus-visible:shadow-[0_0_0_2px_var(--color-abyss),0_0_0_4px_var(--color-coral),0_0_18px_rgb(255_93_143/0.3)]"
+          >
+            <span className="absolute -top-2.5 left-3 bg-gold px-2 font-display text-sm leading-[18px] tracking-[0.18em] text-shallow uppercase">
+              {t("daily.tag")}
+            </span>
+            <Sprite id="squid" size={30} className="animate-bob shrink-0" />
+            <span className="font-display text-2xl leading-none tracking-[0.12em] whitespace-nowrap text-foam uppercase max-sm:text-xl">
+              {daily ? t("daily.title", { n: daily.today }) : t("daily.menu")}
+            </span>
+            <span className="ml-auto flex min-w-0 flex-col items-end gap-1 text-right font-display text-base leading-none tracking-[0.04em] text-drift max-sm:hidden">
+              {played ? (
+                <>
+                  <span className="whitespace-nowrap text-gold">{t("daily.done", { m: n(played.depth ?? 0) })}</span>
+                  <span className="whitespace-nowrap tabular-nums">{t("daily.next", { time: daily?.left ?? "" })}</span>
+                </>
+              ) : (
+                <span className="max-w-[130px]">{t("daily.sub")}</span>
+              )}
+            </span>
+          </Link>
 
           <Link
             href="/party"

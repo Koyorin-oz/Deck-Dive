@@ -73,6 +73,7 @@ function room(party: PartyState, overrides: Partial<RoomSnap> = {}): RoomSnap {
     code: "ABCDE",
     mode: "party",
     isPublic: true,
+    dailyDay: null,
     party,
     phase: "question",
     qIndex: 0,

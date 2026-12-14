@@ -38,6 +38,7 @@ function room(overrides: Partial<RoomSnap> = {}): RoomSnap {
     code: "ABCDE",
     mode: "classic",
     isPublic: false,
+    dailyDay: null,
     party: null,
     phase: "question",
     qIndex: 0,

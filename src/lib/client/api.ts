@@ -44,6 +44,7 @@ export function errorKey(error: unknown): MessageKey {
     need_players: "error.need_players",
     not_your_turn: "error.not_your_turn",
     slow_down: "error.slow_down",
+    already_played: "error.already_played",
   };
   return known[code] ?? "error.generic";
 }
@@ -94,6 +95,8 @@ export interface Created extends RoomCredentials {
 export const api = {
   config: () => request<{ ai: boolean; provider: string | null; database: boolean }>("/api/config"),
   create: (body: CreateBody) => request<Created>("/api/rooms", { method: "POST", body }),
+  daily: (body: { host: { name: string; avatar: AvatarId }; lang: Locale; diver: string }) =>
+    request<RoomCredentials & { day: number }>("/api/daily", { method: "POST", body }),
   state: (code: string, token: string | null, signal?: AbortSignal) =>
     request<PublicState>(`/api/rooms/${code}`, { token, signal }),
   join: (code: string, body: { name: string; avatar: AvatarId }) =>

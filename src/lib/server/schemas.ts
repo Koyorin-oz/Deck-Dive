@@ -66,6 +66,13 @@ export const createSchema = z.object({
   isPublic: z.boolean().default(false),
 });
 
+export const dailySchema = z.object({
+  host: hostSchema,
+  lang: z.enum(["fr", "en"]),
+  /** A random id the browser keeps, so a diver gets one Daily Dive a day. */
+  diver: z.string().regex(/^[a-f0-9]{32}$/),
+});
+
 /** One typed answer: a single line, with nothing invisible in it. */
 export const typedAnswer = line(MAX_ANSWER_CHARS);
 

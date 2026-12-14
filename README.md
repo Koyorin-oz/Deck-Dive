@@ -23,6 +23,7 @@
 [Overview](#overview) ·
 [How a dive goes](#how-a-dive-goes) ·
 [Lantern Party](#lantern-party) ·
+[Daily Dive](#daily-dive) ·
 [Features](#features) ·
 [Architecture](#architecture) ·
 [Getting started](#getting-started) ·
@@ -109,6 +110,26 @@ Then comes the part that makes it a study tool: **every player gets their own re
 | Wrong pick, or "another question" | A new question for the same diver, and 4 s of fuse gone |
 | A pass on a dying fuse | The lantern is saved for 6 s so its new holder can read. Each save is 0.8 s shorter than the last, down to 2.5 s, so no room keeps a lantern alight for ever |
 | A holder who left | The lantern goes out on them at once |
+
+## Daily Dive
+
+One dive a day, the same for everyone, with no deck needed: 7 general-knowledge prompts, mostly about the USA with a few about the UAE, such as "name a US state that borders Canada". Every prompt has many right answers, and **the rarer your answer, the deeper you sink**.
+
+| Answer | Points | Square |
+|---|---|---|
+| Surface (the obvious one) | 10 | 🟦 |
+| Reef | 30 | 🟩 |
+| Twilight | 60 | 🟨 |
+| Abyss | 85 | 🟧 |
+| Gem (the rarest one of each prompt) | 100 | 💎 |
+| Miss | 0 | ⬛ |
+
+The set changes at midnight, Paris time. The AI writes it the evening before (a Vercel Cron job at 21:00 UTC), and a hand-written bank of prompts fills in when no AI key is set or a reply fails validation. At the end you see how you compare with the other divers of the day, your streak, and a spoiler-free result to share:
+
+```
+DeckDive #12 🦑 -6 820 m
+💎🟦🟨🟧🟩⬛🟦
+```
 
 ## Features
 
@@ -275,6 +296,7 @@ GROQ_API_KEY=your-key
 | `AI_DAILY_LIMIT` | `200` | AI-generated dives per day across all users. Past it, dives use the offline generator. |
 | `ROOMS_DAILY_LIMIT` | `3000` | Dives created per day across all users. |
 | `DATABASE_URL` | none | Postgres connection string. Leave empty locally to use PGlite. |
+| `CRON_SECRET` | none | Lets the Vercel Cron job write tomorrow's Daily Dive ahead of time. Without it, the first diver of the day triggers the writing. |
 
 ### Scripts
 

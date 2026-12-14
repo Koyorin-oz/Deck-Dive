@@ -74,7 +74,8 @@ export function QuestionCard({
           </p>
           {item.accept.length > 1 && (
             <p className="font-display text-lg text-drift">
-              {t("review.accepted")} {item.accept.slice(1).join(" · ")}
+              {t("review.accepted")} {item.accept.slice(1, 13).join(" · ")}
+              {item.accept.length > 13 && " · …"}
             </p>
           )}
         </div>

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { BookOpenCheckIcon, RotateCwIcon } from "lucide-react";
+import { DailyResult } from "@/components/daily/daily-result";
 import { Sprite } from "@/components/sea/sprite";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useRematch } from "@/hooks/use-rematch";
@@ -79,6 +80,8 @@ export function Finale({ code, state, token }: FinaleProps) {
         </p>
       </section>
 
+      {state.daily && <DailyResult code={code} daily={state.daily} depth={me?.depth ?? 0} />}
+
       {!solo && (
         <section className="flex flex-col gap-2">
           <h2 className="pane-title">{t("end.ranking")}</h2>
@@ -127,7 +130,11 @@ export function Finale({ code, state, token }: FinaleProps) {
             <BookOpenCheckIcon aria-hidden />
             {t("end.review")}
           </Link>
-          {state.nextCode ? (
+          {state.daily ? (
+            <Link href="/" className={cn(buttonVariants({ variant: "default", size: "lg" }), "h-14 w-full text-xl")}>
+              {t("common.home")}
+            </Link>
+          ) : state.nextCode ? (
             <Button
               size="lg"
               disabled={pending}
@@ -148,9 +155,11 @@ export function Finale({ code, state, token }: FinaleProps) {
           )}
         </div>
         <p className="text-center font-display text-lg leading-snug text-drift">
-          {state.nextCode && !state.you?.isHost
-            ? t("end.nextReady")
-            : `${t("end.review.hint")}${state.you?.isHost && !state.nextCode ? ` ${t("end.rematch.hint")}.` : ""}`}
+          {state.daily
+            ? t("end.review.hint")
+            : state.nextCode && !state.you?.isHost
+              ? t("end.nextReady")
+              : `${t("end.review.hint")}${state.you?.isHost && !state.nextCode ? ` ${t("end.rematch.hint")}.` : ""}`}
         </p>
       </div>
     </div>

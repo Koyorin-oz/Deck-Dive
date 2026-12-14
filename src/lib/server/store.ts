@@ -23,6 +23,7 @@ import {
   type PlayerSnap,
   type RoomSnap,
 } from "@/lib/game/engine";
+import { judgeTiered, tierPoints } from "@/lib/game/daily";
 import { judge } from "@/lib/game/match";
 import { burnFuse, newParty, passLantern, type PartyState } from "@/lib/game/party";
 import { pickQuestions, shuffle } from "@/lib/game/pick";
@@ -56,7 +57,8 @@ export class GameError extends Error {
       | "bad_choice"
       | "need_players"
       | "not_your_turn"
-      | "slow_down",
+      | "slow_down"
+      | "already_played",
     public readonly status: number,
   ) {
     super(code);
@@ -79,6 +81,7 @@ interface RoomRow {
   finished_ms: number | null;
   now_ms: number;
   question: Question | null;
+  daily_day: number | null;
 }
 
 interface PlayerRow {
@@ -128,7 +131,7 @@ export const normalizeCode = normalizeRoomCode;
 async function loadSnapshot(code: string): Promise<Snapshot | null> {
   const [rooms, players, answers] = await Promise.all([
     sql<RoomRow>(
-      `select code, mode, is_public, party, phase, q_index, question_count, seconds_per_question, decks, generator, next_code,
+      `select code, mode, is_public, party, phase, q_index, question_count, seconds_per_question, decks, generator, next_code, daily_day,
               (extract(epoch from phase_started_at) * 1000)::float8 as phase_started_ms,
               (extract(epoch from finished_at) * 1000)::float8 as finished_ms,
               (extract(epoch from now()) * 1000)::float8 as now_ms,
@@ -169,6 +172,7 @@ async function loadSnapshot(code: string): Promise<Snapshot | null> {
       finishedAt: row.finished_ms === null ? null : Number(row.finished_ms),
       now: Number(row.now_ms),
       question: row.question,
+      dailyDay: row.daily_day,
     },
     players: players.map((p) => ({
       id: p.id,
@@ -248,6 +252,8 @@ export interface NewRoom {
   /** Party only: lives each diver starts with. */
   lives?: number;
   isPublic?: boolean;
+  /** A Daily Dive room: which day, and the browser's random diver id. */
+  daily?: { day: number; diver: string };
 }
 
 /** A line the room writes in its own chat. */
@@ -267,9 +273,9 @@ export async function createRoom(input: NewRoom): Promise<RoomCredentials> {
     const code = newRoomCode();
     const inserted = await sql<{ code: string }>(
       `insert into rooms (code, question_count, seconds_per_question, decks, questions, pool, generator,
-                          mode, is_public, party)
-       values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb)
-       on conflict (code) do nothing returning code`,
+                          mode, is_public, party, daily_day, daily_diver)
+       values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb, $11, $12)
+       on conflict do nothing returning code`,
       [
         code,
         input.questions.length,
@@ -281,8 +287,17 @@ export async function createRoom(input: NewRoom): Promise<RoomCredentials> {
         mode,
         input.isPublic ?? false,
         mode === "party" ? JSON.stringify(newParty(input.lives ?? DEFAULT_PARTY_LIVES)) : null,
+        input.daily?.day ?? null,
+        input.daily?.diver ?? null,
       ],
     );
+    if (inserted.length === 0 && input.daily) {
+      const played = await sql(`select 1 from rooms where daily_day = $1 and daily_diver = $2`, [
+        input.daily.day,
+        input.daily.diver,
+      ]);
+      if (played.length > 0) throw new GameError("already_played", 409);
+    }
     if (inserted.length > 0) {
       const credentials = await insertPlayer(code, input.host.name, input.host.avatar, true);
       await announce(code, "open", credentials.playerId, input.host.name);
@@ -303,7 +318,32 @@ export async function getState(code: string, token: string | null): Promise<Publ
   }
   const [snap, chat] = await Promise.all([loadAndTick(code), playerId ? loadChat(code) : []]);
   if (!snap) return null;
-  return buildPublicState(snap.room, snap.players, snap.answers, playerId, chat);
+  const state = buildPublicState(snap.room, snap.players, snap.answers, playerId, chat);
+  if (state.daily && state.phase === "finished") {
+    const score = (state.players.find((p) => p.id === playerId) ?? state.players[0])?.score ?? 0;
+    Object.assign(state.daily, await dailyStanding(state.daily.day, score));
+  }
+  return state;
+}
+
+/** How a finished Daily Dive compares with every other one of the same day. */
+async function dailyStanding(day: number, score: number): Promise<{ better: number | null; divers: number }> {
+  const rows = await sql<{ below: number; tied: number; total: number }>(
+    `with scores as (
+       select coalesce(sum(a.points), 0) as score
+         from rooms r left join answers a on a.room_code = r.code
+        where r.daily_day = $1 and r.phase = 'finished'
+        group by r.code)
+     select count(*) filter (where score < $2)::int as below,
+            count(*) filter (where score = $2)::int as tied,
+            count(*)::int as total from scores`,
+    [day, score],
+  );
+  const below = Number(rows[0]?.below ?? 0);
+  // The diver's own room is one of the ties; the others count as half a win.
+  const others = Math.max(0, Number(rows[0]?.tied ?? 0) - 1);
+  const divers = Number(rows[0]?.total ?? 0);
+  return { better: divers > 1 ? Math.round(((below + others / 2) / (divers - 1)) * 100) : null, divers };
 }
 
 async function loadChat(code: string): Promise<ChatMessage[]> {
@@ -400,7 +440,7 @@ export async function listPublicRooms(): Promise<PublicRoom[]> {
 export async function joinRoom(code: string, rawName: string, avatar: AvatarId): Promise<RoomCredentials> {
   const snap = await loadSnapshot(code);
   if (!snap) throw new GameError("not_found", 404);
-  if (snap.room.phase !== "lobby") throw new GameError("already_started", 409);
+  if (snap.room.phase !== "lobby" || snap.room.dailyDay !== null) throw new GameError("already_started", 409);
   const seats = snap.room.mode === "party" ? MAX_PARTY_PLAYERS : MAX_PLAYERS;
   if (snap.players.length >= seats) throw new GameError("room_full", 409);
 
@@ -482,11 +522,15 @@ export async function submitAnswer(
   if (question.type === "open") {
     if ("choice" in submission) throw new GameError("bad_choice", 400);
     const text = "text" in submission ? submission.text : "";
+    let tier: number | null = null;
     if ("text" in submission) {
       if (text === "") throw new GameError("bad_choice", 400);
-      verdict = judge(text, question.accept ?? []).verdict;
+      if (question.tiers) ({ verdict, tier } = judgeTiered(text, question.accept ?? [], question.tiers));
+      else verdict = judge(text, question.accept ?? []).verdict;
     }
     const correct = verdict === "correct";
+    // A daily answer is worth its rarity, however long it took.
+    const points = tier !== null ? tierPoints(tier) : pointsFor(correct, elapsedMs, totalMs);
     // Each try replaces the last one until the answer is right, passed, or out of tries.
     await sql(
       `insert into answers (room_code, player_id, q_index, choice, text, correct, points, elapsed_ms, attempts, final)
@@ -502,7 +546,7 @@ export async function submitAnswer(
         qIndex,
         text === "" ? null : text,
         correct,
-        pointsFor(correct, elapsedMs, totalMs),
+        points,
         elapsed,
         correct || "pass" in submission || MAX_ATTEMPTS <= 1,
         MAX_ATTEMPTS,
@@ -623,6 +667,7 @@ export async function rematch(code: string, token: string | null): Promise<RoomC
   const host = snap.players.find((p) => p.id === playerId);
   if (!host?.isHost) throw new GameError("not_host", 403);
   if (snap.room.phase !== "finished") throw new GameError("not_finished", 409);
+  if (snap.room.dailyDay !== null) throw new GameError("already_played", 409);
   const stored = await loadQuestions(code);
   if (!stored) throw new GameError("not_found", 404);
 

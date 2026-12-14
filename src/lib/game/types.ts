@@ -19,6 +19,8 @@ export interface Question {
    * as the correction; the rest are synonyms, short forms and translations.
    */
   accept: string[];
+  /** Daily Dive only: the rarity tier of each entry of `accept`, which sets its points. */
+  tiers?: number[];
   explanation: string;
   source: QuestionSource | null;
 }
@@ -155,10 +157,24 @@ export interface PublicRoom {
   decks: string[];
 }
 
+/** What a Daily Dive room adds to its state. */
+export interface PublicDaily {
+  day: number;
+  /** When the next Daily Dive opens. */
+  nextAt: number;
+  /** Once the dive is over: your points on each question, in order. Empty before. */
+  rounds: number[];
+  /** Once the dive is over: the share of today's other divers you went deeper than, 0 to 100. Null while you are the first. */
+  better: number | null;
+  /** Divers who finished today's dive, you included. */
+  divers: number;
+}
+
 export interface PublicState {
   now: number;
   code: string;
   mode: GameMode;
+  daily: PublicDaily | null;
   /** Listed among the public rooms while it waits for divers. */
   isPublic: boolean;
   phase: Phase;

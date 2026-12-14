@@ -1,4 +1,5 @@
 import { ANSWER_GRACE_MS, COUNTDOWN_MS, PARTY_HOT_MS, POP_MS, REVEAL_MS } from "./constants";
+import { nextDailyAt } from "./daily";
 import { hintFor } from "./match";
 import { afloat, beginParty, partyRanking, popLantern, relight, type PartyState } from "./party";
 import { depthFor } from "./scoring";
@@ -36,6 +37,8 @@ export interface RoomSnap {
   now: number;
   /** The question on screen, answer included. Never sent to clients as is. */
   question: Question | null;
+  /** The number of the Daily Dive this room plays, or null for any other room. */
+  dailyDay: number | null;
 }
 
 export interface PlayerSnap {
@@ -250,6 +253,22 @@ export function buildPublicState(
     now: room.now,
     code: room.code,
     mode: room.mode,
+    daily:
+      room.dailyDay === null
+        ? null
+        : {
+            day: room.dailyDay,
+            nextAt: nextDailyAt(room.now),
+            rounds:
+              room.phase === "finished" && you
+                ? Array.from(
+                    { length: room.questionCount },
+                    (_, index) => answers.find((a) => a.playerId === you.id && a.qIndex === index)?.points ?? 0,
+                  )
+                : [],
+            better: null,
+            divers: 0,
+          },
     isPublic: room.isPublic,
     phase: room.phase,
     phaseStartedAt: room.phaseStartedAt,
@@ -271,7 +290,12 @@ export function buildPublicState(
           // A typed answer is judged on the spot; a picked one waits for the reveal.
           correct: question?.type === "open" && mine?.final ? mine.correct : null,
           hint:
-            room.phase === "question" && question?.type === "open" && mine && !mine.final && question.accept?.[0]
+            room.phase === "question" &&
+            question?.type === "open" &&
+            !question.tiers &&
+            mine &&
+            !mine.final &&
+            question.accept?.[0]
               ? hintFor(question.accept[0], mine.attempts)
               : null,
         }

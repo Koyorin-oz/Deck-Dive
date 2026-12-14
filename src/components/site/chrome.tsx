@@ -30,6 +30,7 @@ const TILES: { href: string; title: MessageKey; sub: MessageKey; creature: Avata
   { href: "/new", title: "menu.new", sub: "menu.new.sub", creature: "angler", source: "decks" },
   { href: "/new#starters", title: "menu.starters", sub: "menu.starters.sub", creature: "star", source: "starters" },
   { href: "/party", title: "menu.join", sub: "menu.join.sub", creature: "jelly" },
+  { href: "/daily", title: "daily.menu", sub: "daily.menu.sub", creature: "squid" },
 ];
 
 /** The buttons in the corners of every screen: the menu on the left, sound and language on the right. */
