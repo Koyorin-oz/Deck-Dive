@@ -7,6 +7,8 @@
 **Turn your lecture PowerPoints into a typed-answer quiz race to the bottom of the ocean, solo or with your class.**<br />
 **When the dive ends, every player leaves with a personal revision sheet.**
 
+**[Play DeckDive](https://deck-dive.vercel.app)**
+
 <br />
 
 [![CI](https://github.com/Koyorin-oz/Deck-Dive/actions/workflows/ci.yml/badge.svg)](https://github.com/Koyorin-oz/Deck-Dive/actions/workflows/ci.yml)
@@ -294,6 +296,7 @@ DeckDive needs two things: a host that runs Next.js and a Postgres database. The
 | `DATABASE_URL` | Yes | Any Postgres. On serverless hosts, use the provider's pooled connection string. |
 | `DATABASE_URL_UNPOOLED` | No | A direct connection for the migrations, when `DATABASE_URL` goes through a pooler. |
 | `GROQ_API_KEY` | No | [console.groq.com/keys](https://console.groq.com/keys). Without it, questions are built offline. |
+| `SITE_URL` | No | Public address used in link previews. On Vercel it defaults to the project's production domain. |
 
 `npm run build` builds the app and then applies the SQL migrations to the database, so there is no separate setup step.
 
@@ -305,6 +308,14 @@ DeckDive needs two things: a host that runs Next.js and a Postgres database. The
 4. Redeploy so the build sees the variables. The build log lists each migration it applied, starting with `migrate: applied 001_init.sql`.
 
 Any other pair works the same way, for instance Render or Railway with their own Postgres: set `DATABASE_URL`, build with `npm run build`, start with `npm start`.
+
+### A custom domain
+
+Students get a free domain for a year through the [GitHub Student Developer Pack](https://education.github.com/pack), for instance a `.me` from [Namecheap](https://nc.me) or a `.tech` from get.tech.
+
+1. In the Vercel project, open **Settings → Domains**, add the domain and accept the `www` redirect.
+2. At the registrar, create the `A` record for `@` and the `CNAME` record for `www` exactly as Vercel shows them, and delete the default parking records.
+3. Once Vercel shows the domain as valid, mark it as the primary domain and redeploy. Link previews then use it, with no code change.
 
 ### Without a database
 

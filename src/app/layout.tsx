@@ -14,7 +14,11 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 const vt323 = VT323({ variable: "--font-vt323", subsets: ["latin", "latin-ext"], weight: "400" });
 
+const siteHost = process.env.SITE_URL ?? process.env.VERCEL_PROJECT_PRODUCTION_URL;
+const siteUrl = siteHost ? new URL(siteHost.startsWith("http") ? siteHost : `https://${siteHost}`) : undefined;
+
 export const metadata: Metadata = {
+  metadataBase: siteUrl,
   title: "DeckDive · plonge dans tes cours",
   description:
     "Dépose jusqu'à 5 PowerPoint de cours, défie ta classe sur des questions chronométrées, et repars avec ta fiche de révision.",
@@ -23,6 +27,7 @@ export const metadata: Metadata = {
     description: "Le quiz de révision multijoueur tiré de tes propres slides.",
     type: "website",
     siteName: "DeckDive",
+    url: "/",
   },
 };
 
