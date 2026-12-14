@@ -11,6 +11,7 @@ import type {
   RoomCredentials,
   Verdict,
 } from "@/lib/game/types";
+import type { Plan } from "@/lib/game/plans";
 import type { StarterId } from "@/lib/questions/starters/catalog";
 import type { Locale, MessageKey } from "@/lib/i18n/messages";
 import { localStore, type LocalStore } from "./local-store";
@@ -45,6 +46,12 @@ export function errorKey(error: unknown): MessageKey {
     not_your_turn: "error.not_your_turn",
     slow_down: "error.slow_down",
     already_played: "error.already_played",
+    need_account: "error.need_account",
+    quota_reached: "error.quota_reached",
+    pro_only: "error.pro_only",
+    email_failed: "error.email_failed",
+    link_expired: "error.link_expired",
+    billing_unavailable: "error.billing_unavailable",
   };
   return known[code] ?? "error.generic";
 }
@@ -92,10 +99,36 @@ export interface Created extends RoomCredentials {
   questionCount: number;
 }
 
+export interface AccountInfo {
+  id: string;
+  email: string;
+  name: string;
+  plan: Plan;
+  proUntil: number | null;
+  billing: boolean;
+}
+
+export interface Me {
+  account: AccountInfo | null;
+  quota: { plan: Plan; used: number; limit: number | null } | null;
+  methods: { email: boolean; google: boolean };
+  /** Opening a dive takes an account on this deployment. */
+  required: boolean;
+  /** Pro can be bought here. */
+  billing: boolean;
+}
+
 export const api = {
   config: () => request<{ ai: boolean; provider: string | null; database: boolean }>("/api/config"),
+  me: () => request<Me>("/api/auth/me"),
+  loginEmail: (body: { email: string; lang: Locale; next?: string }) =>
+    request<{ sent: true; devLink: string | null }>("/api/auth/email", { method: "POST", body }),
+  verify: (token: string) => request<{ ok: true }>("/api/auth/verify", { method: "POST", body: { token } }),
+  logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
+  checkout: (lang: Locale) => request<{ url: string }>("/api/billing/checkout", { method: "POST", body: { lang } }),
+  portal: (lang: Locale) => request<{ url: string }>("/api/billing/portal", { method: "POST", body: { lang } }),
   create: (body: CreateBody) => request<Created>("/api/rooms", { method: "POST", body }),
-  daily: (body: { host: { name: string; avatar: AvatarId }; lang: Locale; diver: string }) =>
+  daily: (body: { host: { name: string; avatar: AvatarId }; lang: Locale; diver: string; day?: number }) =>
     request<RoomCredentials & { day: number }>("/api/daily", { method: "POST", body }),
   state: (code: string, token: string | null, signal?: AbortSignal) =>
     request<PublicState>(`/api/rooms/${code}`, { token, signal }),

@@ -11,7 +11,7 @@ export const DEFAULT_SECONDS = 25;
 
 /** Spare questions generated beyond one game, so a rematch gets fresh ones. */
 export const POOL_FACTOR = 1.5;
-export const MAX_POOL = 30;
+export const MAX_POOL = 40;
 
 export const COUNTDOWN_MS = 4000;
 export const REVEAL_MS = 8000;

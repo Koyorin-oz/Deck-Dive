@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { MenuIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
+import { MenuIcon, UserIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
 import { Sprite } from "@/components/sea/sprite";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { useAccount } from "@/hooks/use-account";
+import { useProfile } from "@/hooks/use-profile";
 import { useLocalStore } from "@/lib/client/local-store";
 import { soundStore } from "@/lib/client/prefs";
 import type { AvatarId } from "@/lib/game/types";
@@ -31,6 +33,7 @@ const TILES: { href: string; title: MessageKey; sub: MessageKey; creature: Avata
   { href: "/new#starters", title: "menu.starters", sub: "menu.starters.sub", creature: "star", source: "starters" },
   { href: "/party", title: "menu.join", sub: "menu.join.sub", creature: "jelly" },
   { href: "/daily", title: "daily.menu", sub: "daily.menu.sub", creature: "squid" },
+  { href: "/pro", title: "menu.pro", sub: "menu.pro.sub", creature: "octo" },
 ];
 
 /** The buttons in the corners of every screen: the menu on the left, sound and language on the right. */
@@ -38,6 +41,20 @@ export function Chrome() {
   const { locale, setLocale, t } = useI18n();
   const muted = useLocalStore(soundStore) === false;
   const [open, setOpen] = useState(false);
+  const me = useAccount();
+  const account = me?.account;
+  const profile = useProfile();
+  const accountHref = account ? "/account" : "/login";
+
+  // A first visit on a new device: start from the name the account already has, once,
+  // so clearing the field to type another name does not bring it back.
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (prefilled.current || !profile.ready || !account) return;
+    prefilled.current = true;
+    if (profile.name === "" && account.name) profile.setName(account.name);
+  }, [profile, account]);
+
   const tile = "ghost-button flex-col !items-start !gap-1 px-3 py-3 text-left !tracking-[0.1em]";
 
   return (
@@ -48,6 +65,18 @@ export function Chrome() {
         </button>
       </div>
       <div className="chrome no-print fixed right-3 z-30 flex flex-col gap-2 sm:right-4">
+        {me?.required && (
+          <Link
+            href={accountHref}
+            aria-label={t(account ? "nav.account" : "nav.signin")}
+            title={account ? account.email : t("nav.signin")}
+            data-testid="account-chip"
+            className="chip-button relative h-8 w-10"
+          >
+            <UserIcon className={account ? "size-4 text-lumen" : "size-4"} />
+            {account?.plan === "pro" && <span aria-hidden className="absolute -top-1 -right-1 size-2.5 bg-gold" />}
+          </Link>
+        )}
         <button
           type="button"
           aria-label={muted ? t("nav.sound.off") : t("nav.sound.on")}
@@ -108,6 +137,14 @@ export function Chrome() {
             ))}
           </nav>
           <div className="flex flex-col gap-2">
+            {me?.required && (
+              <Link href={accountHref} className="ghost-button justify-between gap-3 px-3 py-2 text-lg" onClick={() => setOpen(false)}>
+                <span>{t(account ? "menu.account" : "nav.signin")}</span>
+                <span className="min-w-0 truncate text-lumen normal-case">
+                  {account ? account.email : t("menu.signin.sub")}
+                </span>
+              </Link>
+            )}
             <button
               type="button"
               className="ghost-button justify-between px-3 py-2 text-lg"

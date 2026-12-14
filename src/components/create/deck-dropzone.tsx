@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import { FileUpIcon, PresentationIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { MAX_DECKS } from "@/lib/game/constants";
 import type { DeckText } from "@/lib/game/types";
 import { useI18n } from "@/lib/i18n/provider";
 import { cleanDeckName, deckStats, parsePptx, PptxError } from "@/lib/pptx/extract";
@@ -22,25 +21,27 @@ interface DeckDropzoneProps {
   decks: LoadedDeck[];
   onChange: (update: (decks: LoadedDeck[]) => LoadedDeck[]) => void;
   disabled?: boolean;
+  /** Decks the plan allows in one dive. */
+  max: number;
 }
 
-export function DeckDropzone({ decks, onChange, disabled }: DeckDropzoneProps) {
+export function DeckDropzone({ decks, onChange, disabled, max }: DeckDropzoneProps) {
   const { t, n } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [reading, setReading] = useState(0);
-  const full = decks.length >= MAX_DECKS;
+  const full = decks.length >= max;
 
   async function addFiles(files: File[]) {
     const taken = new Set(decks.map((d) => d.deck.name.toLowerCase()));
-    let room = MAX_DECKS - decks.length;
+    let room = max - decks.length;
     for (const file of files) {
       if (!/\.pptx$/i.test(file.name)) {
         toast.error(t("drop.error.type", { name: file.name }));
         continue;
       }
       if (room <= 0) {
-        toast.error(t("drop.error.max", { max: MAX_DECKS }));
+        toast.error(t("drop.error.max", { max }));
         break;
       }
       if (taken.has(cleanDeckName(file.name).toLowerCase())) {
@@ -58,7 +59,7 @@ export function DeckDropzone({ decks, onChange, disabled }: DeckDropzoneProps) {
         taken.add(deck.name.toLowerCase());
         room--;
         onChange((current) =>
-          current.length >= MAX_DECKS ? current : [...current, { deck, ...deckStats(deck) }],
+          current.length >= max ? current : [...current, { deck, ...deckStats(deck) }],
         );
       } catch (error) {
         const code = error instanceof PptxError ? error.code : "not_pptx";
@@ -94,10 +95,10 @@ export function DeckDropzone({ decks, onChange, disabled }: DeckDropzoneProps) {
       >
         <FileUpIcon className={cn("size-8 text-lumen", reading > 0 && "animate-blink")} />
         <span className="font-display text-2xl tracking-wide text-foam">
-          {reading > 0 ? t("drop.reading") : full ? t("drop.full", { max: MAX_DECKS }) : t("drop.title")}
+          {reading > 0 ? t("drop.reading") : full ? t("drop.full", { max }) : t("drop.title")}
         </span>
         {!full && reading === 0 && (
-          <span className="font-display text-lg text-drift">{t("drop.hint", { max: MAX_DECKS })}</span>
+          <span className="font-display text-lg text-drift">{t("drop.hint", { max })}</span>
         )}
       </button>
       <input

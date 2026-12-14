@@ -56,4 +56,11 @@ export const limits = {
     { bucket: "ai:all", max: envInt("AI_DAILY_LIMIT", 200), windowSeconds: DAY },
   ],
   join: (key: string): Limit[] => [{ bucket: `join:${key}`, max: 600, windowSeconds: HOUR }],
+  /** Sign-in emails: per caller, per address (no inbox gets flooded), and under the mail provider's quota. */
+  loginEmail: (key: string, address: string): Limit[] => [
+    { bucket: `mail:${key}`, max: 10, windowSeconds: HOUR },
+    { bucket: `mail-to:${createHash("sha256").update(address).digest("hex").slice(0, 20)}`, max: 5, windowSeconds: HOUR },
+    { bucket: "mail:all", max: envInt("EMAILS_DAILY_LIMIT", 100), windowSeconds: DAY },
+  ],
+  signIn: (key: string): Limit[] => [{ bucket: `signin:${key}`, max: 60, windowSeconds: HOUR }],
 };

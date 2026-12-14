@@ -34,3 +34,9 @@ export async function dailySet(day: number): Promise<DailyPrompt[]> {
   const kept = await sql<{ prompts: DailyPrompt[] }>(`select prompts from daily_sets where day = $1`, [day]);
   return kept[0]?.prompts ?? prompts;
 }
+
+/** A past day, for the Pro archive: as it was played, or from the bank when nobody played it. Never a model call. */
+export async function pastDailySet(day: number): Promise<DailyPrompt[]> {
+  const stored = await sql<{ prompts: DailyPrompt[] }>(`select prompts from daily_sets where day = $1`, [day]);
+  return stored[0]?.prompts ?? completeSet(day, []);
+}

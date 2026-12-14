@@ -10,6 +10,12 @@ export type ApiErrorCode =
   | "too_large"
   | "not_enough_text"
   | "no_database"
+  | "need_account"
+  | "quota_reached"
+  | "pro_only"
+  | "email_failed"
+  | "link_expired"
+  | "billing_unavailable"
   | "server_error";
 
 export function fail(code: ApiErrorCode, status: number): NextResponse {
@@ -22,8 +28,8 @@ export function ok<T>(body: T): NextResponse {
 
 /**
  * Refuses a write another site's page triggered. Requests without the header
- * (older browsers, scripts) pass: the player token, not a cookie, is what
- * authorises a write, so there is no ambient credential to ride on.
+ * (older browsers, scripts) pass: the session cookie is SameSite=Lax, so a
+ * cross-site POST from those browsers carries no account either.
  */
 export function crossSite(request: Request): boolean {
   const site = request.headers.get("sec-fetch-site");

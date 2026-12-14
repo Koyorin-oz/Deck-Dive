@@ -60,13 +60,22 @@ export function dailyNumber(ms: number): number {
   return Math.round((parisMidnight(ms) - FIRST_DAY) / DAY_MS) + 1;
 }
 
+/** The instant a Paris wall-clock time happens, for a wall time near `ms`. */
+function wallToInstant(wall: number, ms: number): number {
+  // Paris is ahead of UTC by an offset that moves twice a year: settle it at the target itself.
+  let at = wall - (parisWallClock(ms) - Math.floor(ms / 1000) * 1000);
+  at = wall - (parisWallClock(at) - at);
+  return at;
+}
+
 /** When the next Daily Dive opens, in ms. */
 export function nextDailyAt(ms: number): number {
-  const wallMidnight = parisMidnight(ms) + DAY_MS;
-  // Paris is ahead of UTC by an offset that moves twice a year: settle it at the target itself.
-  let at = wallMidnight - (parisWallClock(ms) - Math.floor(ms / 1000) * 1000);
-  at = wallMidnight - (parisWallClock(at) - at);
-  return at;
+  return wallToInstant(parisMidnight(ms) + DAY_MS, ms);
+}
+
+/** When the Daily Dive running at `ms` opened, in ms: also when the dives of the day are counted from. */
+export function dailyStartAt(ms: number): number {
+  return wallToInstant(parisMidnight(ms), ms);
 }
 
 /**

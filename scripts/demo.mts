@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
-import { answerKey, pass, prompt, questionType, READY, submitTyped } from "./lib/play";
+import { answerKey, pass, prompt, questionType, READY, signIn, submitTyped } from "./lib/play";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:4747";
 const FRAMES = path.resolve(".e2e/demo-frames");
@@ -38,6 +38,7 @@ async function film(page: Page, ms: number) {
 async function join(browser: Browser, code: string | null, name: string, avatar: number, size = { width: 800, height: 600 }) {
   const context = await browser.newContext({ locale: "en-US", viewport: size });
   const page = await context.newPage();
+  if (!code) await signIn(page, BASE, name);
   await page.goto(code ? `${BASE}/room/${code}` : `${BASE}/new`, { waitUntil: "networkidle" });
   await page.locator("#player-name").fill(name);
   await page.locator('[aria-labelledby="player-avatar"] button').nth(avatar).click();

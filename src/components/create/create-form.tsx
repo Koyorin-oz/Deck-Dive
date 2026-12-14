@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckIcon, SparklesIcon, WifiOffIcon } from "lucide-react";
 import { toast } from "sonner";
 import { DeckDropzone, type LoadedDeck } from "@/components/create/deck-dropzone";
+import { DiveGate, diveBlocked, QuotaLine } from "@/components/account/dive-gate";
 import { Generating } from "@/components/create/generating";
 import { PlayerFields } from "@/components/create/player-fields";
 import { Sprite } from "@/components/sea/sprite";
@@ -12,9 +13,10 @@ import { SOURCE_EVENT } from "@/components/site/chrome";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { refreshAccount, useAccount } from "@/hooks/use-account";
 import { useProfile } from "@/hooks/use-profile";
 import { useScene } from "@/hooks/use-scene";
-import { api, credentialsStore, errorKey } from "@/lib/client/api";
+import { api, ApiError, credentialsStore, errorKey } from "@/lib/client/api";
 import { sfx } from "@/lib/client/sound";
 import {
   DEFAULT_PARTY_LIVES,
@@ -24,9 +26,9 @@ import {
   MAX_PARTY_PLAYERS,
   MAX_TOTAL_CHARS,
   PARTY_LIVES,
-  QUESTION_COUNTS,
   SECONDS_OPTIONS,
 } from "@/lib/game/constants";
+import { PLAN_LIMITS } from "@/lib/game/plans";
 import type { GameMode } from "@/lib/game/types";
 import { useI18n } from "@/lib/i18n/provider";
 import { fitDecks } from "@/lib/pptx/fit";
@@ -66,6 +68,9 @@ export function CreateForm() {
   const [config, setConfig] = useState<{ ai: boolean; provider: string | null } | null>(null);
   const [pending, setPending] = useState(false);
   const [nameMissing, setNameMissing] = useState(false);
+  const me = useAccount();
+  const plan = PLAN_LIMITS[me?.account?.plan ?? "free"];
+  const blocked = diveBlocked(me);
 
   useEffect(() => {
     let cancelled = false;
@@ -106,6 +111,10 @@ export function CreateForm() {
       toast.error(t(source === "decks" ? "create.needDeck" : "create.needStarter"));
       return;
     }
+    if (!party && !plan.questionCounts.includes(questionCount)) {
+      toast.error(t("error.pro_only"));
+      return;
+    }
     setPending(true);
     try {
       const created = await api.create({
@@ -121,12 +130,17 @@ export function CreateForm() {
           : { decks: fitDecks(decks.map((d) => d.deck), Math.floor(MAX_TOTAL_CHARS * 0.95)) }),
       });
       credentialsStore(created.code).set({ playerId: created.playerId, token: created.token });
+      void refreshAccount();
       // Solo skips the waiting room. If the start fails, the lobby is still there.
       if (solo) await api.start(created.code, created.token).catch(() => undefined);
       sfx.go();
       router.push(`/room/${created.code}`);
     } catch (error) {
       toast.error(t(errorKey(error)));
+      // The session may have ended or the day's dives run out since the page loaded.
+      if (error instanceof ApiError && (error.code === "need_account" || error.code === "quota_reached")) {
+        void refreshAccount();
+      }
       setPending(false);
     }
   }
@@ -210,16 +224,31 @@ export function CreateForm() {
                 <Label id="question-count">{t("create.questions")}</Label>
                 <ToggleGroup
                   aria-labelledby="question-count"
+                  className="w-full flex-nowrap"
                   value={[String(questionCount)]}
                   onValueChange={(value) => {
                     if (value[0]) setQuestionCount(Number(value[0]));
                   }}
                 >
-                  {QUESTION_COUNTS.map((count) => (
-                    <ToggleGroupItem key={count} value={String(count)}>
-                      {count}
-                    </ToggleGroupItem>
-                  ))}
+                  {PLAN_LIMITS.pro.questionCounts.map((count) => {
+                    const locked = !plan.questionCounts.includes(count);
+                    return (
+                      <ToggleGroupItem
+                        key={count}
+                        value={String(count)}
+                        disabled={locked}
+                        title={locked ? t("pro.only") : undefined}
+                        className={cn("relative min-w-0 flex-1 px-0", locked && "opacity-60")}
+                      >
+                        {count}
+                        {locked && (
+                          <span className="absolute -top-2 right-0.5 bg-gold px-1 text-xs leading-4 tracking-[0.1em] text-shallow">
+                            PRO
+                          </span>
+                        )}
+                      </ToggleGroupItem>
+                    );
+                  })}
                 </ToggleGroup>
               </div>
             )}
@@ -343,7 +372,7 @@ export function CreateForm() {
               </div>
             )}
 
-            {source === "decks" && <DeckDropzone decks={decks} onChange={setDecks} disabled={pending} />}
+            {source === "decks" && <DeckDropzone decks={decks} onChange={setDecks} disabled={pending} max={plan.decks} />}
             {source === "decks" && config && (
               <p className="flex items-start gap-2 font-display text-lg leading-snug text-drift">
                 {config.ai ? (
@@ -358,34 +387,39 @@ export function CreateForm() {
             )}
           </section>
 
-          <div className="flex flex-col gap-5 px-1.5">
-            <button
-              type="submit"
-              disabled={pending}
-              data-testid="create-room"
-              className="ring-button h-[60px] w-full text-2xl disabled:pointer-events-none disabled:opacity-50"
-            >
-              <span aria-hidden>▼</span>
-              {t(party ? "create.submit.party" : "create.submit")}
-              <span aria-hidden>▼</span>
-            </button>
-            {!party && (
-              <Button
-                type="button"
-                variant="gold"
-                size="lg"
+          {me && blocked ? (
+            <DiveGate me={me} next={`/new${hash}`} />
+          ) : (
+            <div className="flex flex-col gap-5 px-1.5">
+              <button
+                type="submit"
                 disabled={pending}
-                data-testid="create-solo"
-                className="w-full"
-                onClick={() => void submit(true)}
+                data-testid="create-room"
+                className="ring-button h-[60px] w-full text-2xl disabled:pointer-events-none disabled:opacity-50"
               >
-                {t("create.solo")}
-              </Button>
-            )}
-            <p className="text-center font-display text-lg leading-snug text-drift">
-              {party ? t("create.modes.party", { max: MAX_PARTY_PLAYERS }) : t("create.modes")}
-            </p>
-          </div>
+                <span aria-hidden>▼</span>
+                {t(party ? "create.submit.party" : "create.submit")}
+                <span aria-hidden>▼</span>
+              </button>
+              {!party && (
+                <Button
+                  type="button"
+                  variant="gold"
+                  size="lg"
+                  disabled={pending}
+                  data-testid="create-solo"
+                  className="w-full"
+                  onClick={() => void submit(true)}
+                >
+                  {t("create.solo")}
+                </Button>
+              )}
+              <p className="text-center font-display text-lg leading-snug text-drift">
+                {party ? t("create.modes.party", { max: MAX_PARTY_PLAYERS }) : t("create.modes")}
+              </p>
+              {me && <QuotaLine me={me} />}
+            </div>
+          )}
         </div>
       </div>
 

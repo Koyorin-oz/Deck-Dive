@@ -20,7 +20,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import PptxGenJS from "pptxgenjs";
 import { judge } from "../src/lib/game/match";
 import type { StarterId } from "../src/lib/questions/starters/catalog";
-import { answerKey, pass, prompt, questionType, READY, submitTyped, type Known } from "./lib/play";
+import { answerKey, pass, prompt, questionType, READY, signIn, submitTyped, type Known } from "./lib/play";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:4747";
 const LANG = process.env.E2E_LANG === "fr" ? "fr" : "en";
@@ -163,6 +163,7 @@ async function multiplayerDive(browser: Browser) {
   await hostPage.waitForTimeout(600);
   await shot(hostPage, "01-home");
 
+  await signIn(hostPage, BASE, host.name);
   await hostPage.goto(`${BASE}/new`, { waitUntil: "networkidle" });
   await fillProfile(hostPage, host);
   await hostPage.locator('[aria-labelledby="question-count"] button', { hasText: String(QUESTIONS) }).click();
@@ -427,6 +428,7 @@ async function pptxDive(browser: Browser) {
   const { files, lines } = await buildDecks();
   const diver: Diver = { name: "Kxyorin", avatarIndex: 6, skill: 1, thinkMs: 500 };
   const page = await open(browser, diver);
+  await signIn(page, BASE, diver.name);
   await page.goto(`${BASE}/new`, { waitUntil: "networkidle" });
   await page.locator('[data-testid="deck-input"]').setInputFiles(files);
   await page.waitForFunction(() => document.querySelectorAll('button[aria-label*="BDD"], button[aria-label*="Réseaux"]').length === 2);
@@ -491,6 +493,7 @@ async function soloStarterDive(browser: Browser) {
   const random = seeded(11);
   const diver: Diver = { name: "Kxyorin", avatarIndex: 6, skill: 1, thinkMs: 500 };
   const page = await open(browser, diver);
+  await signIn(page, BASE, diver.name);
   await page.goto(`${BASE}/new`, { waitUntil: "networkidle" });
   await page.locator('[data-testid="source-starters"]').click();
   await page.locator('[data-testid="starter-ocean"]').click();
@@ -534,6 +537,7 @@ async function lanternParty(browser: Browser) {
   const divers = [host, sam, noor];
 
   const hostPage = await open(browser, host);
+  await signIn(hostPage, BASE, host.name);
   await hostPage.goto(`${BASE}/`, { waitUntil: "networkidle" });
   await hostPage.locator('[data-testid="home-party"]').click();
   await hostPage.waitForURL(/\/party$/);

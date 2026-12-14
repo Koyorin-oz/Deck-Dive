@@ -254,6 +254,8 @@ export interface NewRoom {
   isPublic?: boolean;
   /** A Daily Dive room: which day, and the browser's random diver id. */
   daily?: { day: number; diver: string };
+  /** The signed-in account opening the room: counted against its plan, and one Daily Dive a day. */
+  userId?: string;
 }
 
 /** A line the room writes in its own chat. */
@@ -273,8 +275,8 @@ export async function createRoom(input: NewRoom): Promise<RoomCredentials> {
     const code = newRoomCode();
     const inserted = await sql<{ code: string }>(
       `insert into rooms (code, question_count, seconds_per_question, decks, questions, pool, generator,
-                          mode, is_public, party, daily_day, daily_diver)
-       values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb, $11, $12)
+                          mode, is_public, party, daily_day, daily_diver, user_id)
+       values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb, $11, $12, $13)
        on conflict do nothing returning code`,
       [
         code,
@@ -289,13 +291,14 @@ export async function createRoom(input: NewRoom): Promise<RoomCredentials> {
         mode === "party" ? JSON.stringify(newParty(input.lives ?? DEFAULT_PARTY_LIVES)) : null,
         input.daily?.day ?? null,
         input.daily?.diver ?? null,
+        input.userId ?? null,
       ],
     );
     if (inserted.length === 0 && input.daily) {
-      const played = await sql(`select 1 from rooms where daily_day = $1 and daily_diver = $2`, [
-        input.daily.day,
-        input.daily.diver,
-      ]);
+      const played = await sql(
+        `select 1 from rooms where daily_day = $1 and (daily_diver = $2 or ($3::text is not null and user_id = $3))`,
+        [input.daily.day, input.daily.diver, input.userId ?? null],
+      );
       if (played.length > 0) throw new GameError("already_played", 409);
     }
     if (inserted.length > 0) {
@@ -659,7 +662,7 @@ export async function getReview(code: string, token: string | null): Promise<Rev
  * Opens a fresh room on the same decks, favouring questions the last game did
  * not use, and points the finished room at it so everyone can follow.
  */
-export async function rematch(code: string, token: string | null): Promise<RoomCredentials> {
+export async function rematch(code: string, token: string | null, userId?: string): Promise<RoomCredentials> {
   const playerId = await findPlayerId(code, token);
   if (!playerId) throw new GameError("not_player", 401);
   const snap = await loadAndTick(code);
@@ -684,6 +687,7 @@ export async function rematch(code: string, token: string | null): Promise<RoomC
     mode: snap.room.mode,
     lives: snap.room.party?.startLives,
     isPublic: snap.room.isPublic,
+    userId,
   });
   await sql(`update rooms set next_code = $2 where code = $1`, [code, next.code]);
   return next;
