@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { BookOpenCheckIcon, RotateCwIcon } from "lucide-react";
+import { DailyMisses } from "@/components/daily/daily-misses";
 import { DailyResult } from "@/components/daily/daily-result";
 import { Sprite } from "@/components/sea/sprite";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -81,6 +82,7 @@ export function Finale({ code, state, token }: FinaleProps) {
       </section>
 
       {state.daily && <DailyResult code={code} daily={state.daily} depth={me?.depth ?? 0} />}
+      {state.daily && <DailyMisses code={code} token={token} />}
 
       {!solo && (
         <section className="flex flex-col gap-2">

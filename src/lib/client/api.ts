@@ -3,6 +3,7 @@
 import type {
   AvatarId,
   DeckText,
+  Explanation,
   GameMode,
   Generator,
   PublicRoom,
@@ -56,6 +57,7 @@ export function errorKey(error: unknown): MessageKey {
     not_your_turn: "error.not_your_turn",
     slow_down: "error.slow_down",
     already_played: "error.already_played",
+    not_revealed: "error.not_revealed",
     need_account: "error.need_account",
     quota_reached: "error.quota_reached",
     pro_only: "error.pro_only",
@@ -174,6 +176,9 @@ export const api = {
     request<PublicState>(`/api/rooms/${code}/chat`, { method: "POST", token, body: { text } }),
   publicRooms: (signal?: AbortSignal) => request<{ rooms: PublicRoom[] }>("/api/public-rooms", { signal }),
   review: (code: string, token: string) => request<ReviewPayload>(`/api/rooms/${code}/review`, { token }),
+  /** Why each of your wrong answers to a question was wrong, once it has been revealed. */
+  explain: (code: string, token: string, index: number, lang: Locale) =>
+    request<{ items: Explanation[] }>(`/api/rooms/${code}/explain`, { method: "POST", token, body: { index, lang } }),
   rematch: (code: string, token: string) =>
     request<RoomCredentials>(`/api/rooms/${code}/rematch`, { method: "POST", token }),
   friends: {

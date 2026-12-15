@@ -131,6 +131,24 @@ DeckDive #12 🦑 -6 820 m
 💎🟦🟨🟧🟩⬛🟦
 ```
 
+## Why was I wrong?
+
+A miss in the Daily Dive or on a starter pack (and its rematches) comes with its reason. Questions drawn from an uploaded PowerPoint are not explained: no **Why?** button, and the endpoint answers `403 explain_unavailable`. Every wrong try is kept, the three tries of a typed question or the option picked, and each one gets a short explanation:
+
+- **At the reveal**, a small **Why?** button under the answer when you missed. The explanation stays on screen until the next question starts. In a Lantern Party it shows when the lantern went out on you after a wrong answer.
+- **On the revision sheet**, a **Why was I wrong?** block under each question you missed lists every wrong answer you gave, each with its explanation. It loads when you open it.
+- **At the end of a Daily Dive**, the prompts you missed, with the same button.
+
+For "Name a US state capital with a population over 500,000" answered "washington": *Washington D.C. is the federal capital, not a state capital; the capital of the state of Washington is Olympia.*
+
+- `POST /api/rooms/CODE/explain` with `{ index, lang }` and the seat token answers only about your own wrong answers, and only once that question has been revealed: at its reveal, during any later question of a classic dive, or once the game is over. A party deals its questions again in a loop and skips the reveal after a wrong pick, so there it waits for the reveal of that very question or the end. Cross-site requests are refused and calls are rate-limited per address.
+- With an AI key, one call per question covers all your wrong answers, on the cheaper of the configured models (the second one of `LLM_MODEL`, `openai/gpt-oss-20b` by default), with at most 700 tokens and 8 seconds. It is grounded on the question, its accepted answers or options, its correction and its source. The reply is strict JSON checked with zod: one explanation of at most 220 characters per answer, in French or English.
+- What a player typed is sent as data between `<answer>` tags, cleaned of control characters and tag brackets and cut to 80 characters, and the model is told to ignore any instruction inside it.
+- Explanations are cached in the `explanations` table under a SHA-256 of the question, the normalized answer and the language, so a wrong answer is explained once for everyone and asking again costs nothing.
+- When the model thinks an answer is in fact right ("Atlanta" above), the player reads "Your answer might be right: we flagged it for review." The score does not change. Flagged answers wait in the same table: `select prompt, attempt, text, created_at from explanations where might_be_right order by created_at desc;`
+- Without a key, past the daily cap, or when the call fails, times out or returns malformed JSON, the explanation is built from the answer key: "You picked X; the right answer was Y." for a pick, "Almost: check the spelling; the expected answer was Y." when the matcher found a typed answer close, and otherwise "X is not one of the expected answers (Y, …)." followed by the correction.
+- Explanations are free for everyone and count toward no plan. Model calls have caps of their own: 120 an hour per address, and `EXPLAIN_DAILY_LIMIT` (2,000 by default) a day across all users.
+
 ## Accounts and Pro
 
 Players never need an account: joining a room by code, link or QR code stays open to anyone. Opening a dive takes one, so the daily upload count follows a person rather than a browser.
@@ -215,6 +233,7 @@ Every write checks the origin, the account, the input (zod, with invisible chara
 | | Chat | Every waiting room and every party has a chat, with a line when someone comes in. |
 | | Ranking and rematch | Winner, score, depth and ranking. "Dive again" reuses the decks with questions the room has not seen. |
 | **Revise** | Personal revision sheet | What you typed or picked, the right answer and every accepted form, the correction, the source deck and slide, and the room's success rate. |
+| | Why was I wrong? | Each wrong answer of the Daily Dive and the starter packs explained, at the reveal and on the sheet. See [Why was I wrong?](#why-was-i-wrong). |
 | | Replay my mistakes | An untimed practice run on the questions you missed, typed again with the same tolerance. |
 | | Print or save as PDF | A print stylesheet turns the sheet into a clean handout. |
 | | Personal link | Open your sheet on another device with a private link. |
@@ -355,6 +374,7 @@ GROQ_API_KEY=your-key
 | `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | Base URL of an OpenAI-compatible API. |
 | `LLM_MODEL` | `openai/gpt-oss-120b,openai/gpt-oss-20b` | Model, or a comma-separated list where the second is the fallback. |
 | `AI_DAILY_LIMIT` | `200` | AI-generated dives per day across all users. Past it, dives use the offline generator. |
+| `EXPLAIN_DAILY_LIMIT` | `2000` | Model calls per day for "Why was I wrong?" across all users. Past it, explanations come from the answer key. |
 | `ROOMS_DAILY_LIMIT` | `3000` | Dives created per day across all users. |
 | `DATABASE_URL` | none | Postgres connection string. Leave empty locally to use PGlite. |
 | `CRON_SECRET` | none | Lets the Vercel Cron job write tomorrow's Daily Dive ahead of time. Without it, the first diver of the day triggers the writing. |
@@ -370,8 +390,8 @@ GROQ_API_KEY=your-key
 |---|---|
 | `npm run dev` | Development server |
 | `npm run build` | Production build, then database migrations when `DATABASE_URL` is set |
-| `npm test` | Unit tests: engine, Lantern Party, answer matching, question generation, starter packs, PPTX parsing, AI client, accounts and billing, friends |
-| `npm run e2e` | Plays a five-player dive, a `.pptx` dive, a solo dive, a three-player Lantern Party, two friends (a request, an invite joined from a toast, messages) and a Free account running out of PowerPoints for the day, in Chrome against the dev server. `ONLY=starters`, `pptx`, `solo`, `party`, `friends` or `quota` plays one of them. `SHOTS=1` refreshes the screenshots, `VIDEO_DIR=folder` records every browser. When the server has an AI key, the `.pptx` dive plays questions written by the model. |
+| `npm test` | Unit tests: engine, Lantern Party, answer matching, question generation, starter packs, PPTX parsing, AI client, accounts and billing, friends, wrong-answer explanations |
+| `npm run e2e` | Plays a five-player dive, a `.pptx` dive, a solo dive, a three-player Lantern Party, two friends (a request, an invite joined from a toast, messages), a Free account running out of PowerPoints for the day, and missed questions explained at the reveal, on the sheet and after a Daily Dive, in Chrome against the dev server. `ONLY=starters`, `pptx`, `solo`, `party`, `friends`, `quota` or `explain` plays one of them. `SHOTS=1` refreshes the screenshots, `VIDEO_DIR=folder` records every browser. When the server has an AI key, the `.pptx` dive plays questions written by the model. |
 | `npm run demo` | Re-records `docs/demo.gif` (needs ffmpeg) |
 | `npm run lint` / `npm run typecheck` | Static checks |
 
@@ -425,7 +445,7 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 <summary>Open the tree</summary>
 
 ```text
-├── migrations/               SQL schema (rooms, players, answers, chat, rate limits, accounts, friends, messages)
+├── migrations/               SQL schema (rooms, players, answers, chat, rate limits, accounts, friends, messages, explanations)
 ├── scripts/
 │   ├── e2e.mts               Plays full dives in real browsers, refreshes screenshots
 │   ├── demo.mts              Records the README demo
@@ -439,7 +459,7 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 │   │   ├── friends/          Friend code, requests, friends online, messages
 │   │   ├── room/[code]/      Lobby, countdown, questions, finale, Lantern Party
 │   │   │   └── review/       Personal revision sheet
-│   │   ├── api/rooms/        create · state · join · start · answer · draft · chat · review · rematch
+│   │   ├── api/rooms/        create · state · join · start · answer · draft · chat · review · explain · rematch
 │   │   ├── api/public-rooms/ Public rooms waiting for divers
 │   │   └── api/friends/      list · inbox · request · respond · remove · block · profile · invite · messages
 │   ├── components/
@@ -459,7 +479,7 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 │       ├── server/           Postgres store, rate limits, request helpers
 │       ├── client/           API client, local storage, sound
 │       └── i18n/             French and English messages
-└── tests/                    Engine, Lantern Party, answer matching, question generation, PPTX parsing, AI client
+└── tests/                    Engine, Lantern Party, answer matching, question generation, PPTX parsing, AI client, explanations
 ```
 
 </details>

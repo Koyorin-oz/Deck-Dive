@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, ApiError, credentialsStore, errorKey } from "@/lib/client/api";
 import { useLocalStore } from "@/lib/client/local-store";
 import { normalizeRoomCode, ROOM_TTL_DAYS } from "@/lib/game/constants";
+import { explanationsOffered } from "@/lib/game/explain";
 import type { ReviewItem, ReviewPayload } from "@/lib/game/types";
 import { useI18n } from "@/lib/i18n/provider";
 
@@ -32,11 +33,21 @@ function Tile({ label, value, detail, accent }: { label: string; value: string; 
   );
 }
 
-function Cards({ items, playerCount, party }: { items: ReviewItem[]; playerCount: number; party: boolean }) {
+function Cards({
+  items,
+  playerCount,
+  party,
+  seat,
+}: {
+  items: ReviewItem[];
+  playerCount: number;
+  party: boolean;
+  seat?: { code: string; token: string };
+}) {
   return (
     <div className="flex flex-col gap-4">
       {items.map((item) => (
-        <QuestionCard key={item.index} item={item} playerCount={playerCount} party={party} />
+        <QuestionCard key={item.index} item={item} playerCount={playerCount} party={party} seat={seat} />
       ))}
     </div>
   );
@@ -140,6 +151,7 @@ export function ReviewClient() {
   const right = review.items.filter((item) => item.correct);
   const solo = review.playerCount === 1;
   const party = review.mode === "party";
+  const seat = explanationsOffered(review.generator) ? { code, token } : undefined;
   const mine = review.items.filter((item) => item.askedTo === null).length;
   const finished = review.finishedAt
     ? new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(review.finishedAt))
@@ -230,7 +242,7 @@ export function ReviewClient() {
         </TabsList>
         <TabsContent value="wrong">
           {wrong.length > 0 ? (
-            <Cards items={wrong} playerCount={review.playerCount} party={party} />
+            <Cards items={wrong} playerCount={review.playerCount} party={party} seat={seat} />
           ) : (
             <div className="panel flex flex-col items-center gap-2 px-5 py-10 text-center">
               <Sprite id="angler" size={72} className="animate-bob" />
@@ -241,13 +253,13 @@ export function ReviewClient() {
         </TabsContent>
         <TabsContent value="right">
           {right.length > 0 ? (
-            <Cards items={right} playerCount={review.playerCount} party={party} />
+            <Cards items={right} playerCount={review.playerCount} party={party} seat={seat} />
           ) : (
             <p className="panel px-5 py-8 text-center font-display text-2xl text-drift">{t("review.empty.right")}</p>
           )}
         </TabsContent>
         <TabsContent value="all">
-          <Cards items={review.items} playerCount={review.playerCount} party={party} />
+          <Cards items={review.items} playerCount={review.playerCount} party={party} seat={seat} />
         </TabsContent>
       </Tabs>
 
