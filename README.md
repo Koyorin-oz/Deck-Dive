@@ -133,20 +133,23 @@ DeckDive #12 🦑 -6 820 m
 
 ## Accounts and Pro
 
-Players never need an account: joining a room by code, link or QR code stays open to anyone. Opening a dive takes one, so the daily count follows a person rather than a browser.
+Players never need an account: joining a room by code, link or QR code stays open to anyone. Opening a dive takes one, so the daily upload count follows a person rather than a browser.
 
-Signing in is passwordless: a one-time link sent by email (valid 15 minutes), or Google. The first sign-in opens the account. Sessions last 30 days in an `httpOnly` cookie, and only SHA-256 hashes of session and link secrets are stored.
+Signing in is passwordless: a one-time link sent by email (valid 15 minutes), Google, or Microsoft (work, school and personal accounts). The first sign-in opens the account. Sessions last 30 days in an `httpOnly` cookie, and only SHA-256 hashes of session and link secrets are stored.
 
-| | Free | Pro ($4.99 a month) |
+| | Free | Pro ($3.99 a month) |
 |---|---|---|
-| Dives opened per day | 3 (the Daily Dive and rooms you join do not count) | Unlimited |
+| PowerPoints uploaded per day | 7 | Unlimited |
+| Starter pack dives | Unlimited | Unlimited |
 | Decks per dive | 5 | 10 |
 | Questions per dive | up to 20 | up to 30 |
 | Daily Dive archive | Today only | Every past day |
 
-The day turns at midnight in Paris, like the Daily Dive. Pro also has a fair-use cap of 15 AI-written dives a day, never shown as a limit: past it, that account's dives use the offline generator. Payment, invoices and cancellation go through Stripe Checkout and the Stripe customer portal. A webhook keeps the plan in step with the subscription, with a day of grace after each paid period.
+The Free count is per deck file, not per dive: a dive on 3 decks uses 3 of the 7, in a classic room or a Lantern Party alike. A dive that would go past what is left is refused with `quota_reached`, along with the number of uploads left, and the create page says how many remain ("4 PowerPoints left today"). Starter packs, rematches ("Dive again" reuses the decks already uploaded), the Daily Dive and joining someone else's room never count. Each room keeps the number of files uploaded to open it (`rooms.deck_count`), and the day turns at midnight in Paris, like the Daily Dive.
 
-**Without any sign-in method the site keeps the old open behaviour.** When neither Resend nor Google is configured on a production deployment, anyone may open a dive with the Free sizes and no daily count, so a fresh deployment is never locked. On a local copy the email method is always on: no email is sent, the sign-in page shows a button that opens the link, and the server log prints it.
+Pro also has a fair-use cap of 6 AI-written dives a day (dives on uploaded decks whose questions came from the model), never shown as a limit: past it, that account's dives use the offline generator. Payment, invoices and cancellation go through Stripe Checkout and the Stripe customer portal. A webhook keeps the plan in step with the subscription, with a day of grace after each paid period.
+
+**Without any sign-in method the site keeps the old open behaviour.** When none of Resend, Google and Microsoft is configured on a production deployment, anyone may open a dive with the Free sizes and no daily count, so a fresh deployment is never locked. On a local copy the email method is always on: no email is sent, the sign-in page shows a button that opens the link, and the server log prints it.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -154,11 +157,40 @@ The day turns at midnight in Paris, like the Daily Dive. Pro also has a fair-use
 | `EMAIL_FROM` | `DeckDive <onboarding@resend.dev>` | Sender address, for instance `DeckDive <login@deck-dive.com>`. Its domain must be verified in Resend: the default sender only delivers to your own Resend address. |
 | `EMAILS_DAILY_LIMIT` | `100` | Sign-in emails per day across all users, to stay under the Resend quota (100 a day on the free plan). |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | none | Google sign-in. Create an OAuth client of type "Web application" in Google Cloud and register the redirect URI `https://<site>/api/auth/google/callback`. |
+| `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | none | Microsoft sign-in ("Continue with Microsoft"). The button stays hidden until both are set. See [Microsoft sign-in](#microsoft-sign-in). |
 | `STRIPE_SECRET_KEY` | none | Stripe API key (`sk_live_…` or `sk_test_…`). |
-| `STRIPE_PRICE_ID` | none | A recurring monthly price of $4.99 (`price_…`). |
+| `STRIPE_PRICE_ID` | none | A recurring monthly price of $3.99 (`price_…`). |
 | `STRIPE_WEBHOOK_SECRET` | none | Signing secret (`whsec_…`) of a webhook endpoint at `https://<site>/api/billing/webhook` listening to `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted`. |
 
 Pro is offered only when all three Stripe variables are set. Also turn on the customer portal in the Stripe dashboard (**Settings → Billing → Customer portal**), with cancellation allowed: the "Manage my subscription" button opens it.
+
+Both OAuth providers start on the site's own address (`SITE_URL`, or the Vercel production domain), where their callback is registered, so the state, PKCE verifier and return path cookies (10 minutes) sit on the address the provider comes back to. That first redirect happens at most once (`hop=1`): when the configured address itself redirects elsewhere, as `deck-dive.com` does to `www.deck-dive.com`, the sign-in carries on instead of looping. Starting a sign-in is rate-limited per caller.
+
+### Microsoft sign-in
+
+Microsoft sign-in goes through Microsoft Entra ID on the `common` endpoint, so work, school and personal Microsoft accounts all work. To set it up:
+
+1. In the [Azure portal](https://portal.azure.com), open **Microsoft Entra ID → App registrations → New registration**.
+2. Under **Supported account types**, pick **Accounts in any organizational directory and personal Microsoft accounts**.
+3. Under **Redirect URI**, pick the **Web** platform and enter `https://www.deck-dive.com/api/auth/microsoft/callback` (or `https://<site>/api/auth/microsoft/callback` on another host). A local copy needs `http://localhost:<port>/api/auth/microsoft/callback` as well.
+4. Copy the **Application (client) ID** into `MICROSOFT_CLIENT_ID`.
+5. In **Certificates & secrets → New client secret**, create a secret and copy its **Value** (not its ID) into `MICROSOFT_CLIENT_SECRET`. Secrets expire: note the date and renew it before then.
+6. Optional but recommended: in **Token configuration → Add optional claim → ID**, add `email` and `xms_edov`. Without `xms_edov`, work and school accounts cannot sign in with Microsoft; personal accounts still can.
+
+A Microsoft account is found by its object id (`oid`, or `sub` when the token has none). On its first sign-in, the address comes from the `email` claim, or from `preferred_username` when that looks like an address. Anyone can put any address on a work Microsoft account, so the address counts as verified only for a personal account (tenant `9188040d-6c67-4c5b-b112-36a304b66dad`: Outlook, Hotmail, Live) or when the ID token says `xms_edov: true` for its `email` claim (the organisation owns the address's domain). A verified address joins the DeckDive account that has it, or opens one. An unverified address does neither, even when it is free: an account opened on someone else's address would be shared with them the day they sign in by email. The person is asked to sign in with their email instead. The decision is one pure function, `microsoftLink`, covered by unit tests.
+
+### Friends
+
+Signed-in divers can add each other and play together:
+
+- **A friend code instead of an email.** Every account gets a short public code such as `DS9E-PJG7`, shown on `/friends` with a copy button and a share link (`/friends?add=CODE`) that fills the code in for whoever opens it. Friends never see each other's address.
+- **Requests.** Sending a request by code, accepting, declining, cancelling, removing and blocking. Asking someone who already asked you makes you friends at once. Someone who blocked you looks like a code that does not exist.
+- **Presence.** A friend is shown online when one of their pages asked the server for news in the last 60 seconds.
+- **Invites.** "Invite friends" in any waiting room, classic or Lantern Party, lists your friends with the online ones first. The invite pops up as a toast with a **Join** button, and is listed on `/friends` and on the multiplayer page while the room still waits for divers (30 minutes at most).
+- **Messages.** One conversation per friend, only between friends who accepted each other, up to 500 characters per message.
+- **One poll.** Like the rooms, it all runs on polling: every signed-in page asks for unread messages, requests and invites every 8 seconds while it is in view, and an open conversation asks for new messages every 3 seconds. An unread badge sits on the account chip.
+
+Every write checks the origin, the account, the input (zod, with invisible characters removed) and a rate limit per account.
 
 ## Features
 
@@ -329,6 +361,7 @@ GROQ_API_KEY=your-key
 | `SITE_URL` | Vercel production domain | Public address used in link previews and in sign-in links. |
 | `RESEND_API_KEY`, `EMAIL_FROM`, `EMAILS_DAILY_LIMIT` | none, Resend's test sender, `100` | Email sign-in. See [Accounts and Pro](#accounts-and-pro). |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | none | Google sign-in. |
+| `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | none | Microsoft sign-in. See [Microsoft sign-in](#microsoft-sign-in). |
 | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET` | none | Selling Pro. |
 
 ### Scripts
@@ -337,8 +370,8 @@ GROQ_API_KEY=your-key
 |---|---|
 | `npm run dev` | Development server |
 | `npm run build` | Production build, then database migrations when `DATABASE_URL` is set |
-| `npm test` | Unit tests: engine, Lantern Party, answer matching, question generation, starter packs, PPTX parsing, AI client, accounts and billing |
-| `npm run e2e` | Plays a five-player dive, a `.pptx` dive, a solo dive and a three-player Lantern Party in Chrome against the dev server. `ONLY=starters`, `pptx`, `solo` or `party` plays one of them. `SHOTS=1` refreshes the screenshots. When the server has an AI key, the `.pptx` dive plays questions written by the model. |
+| `npm test` | Unit tests: engine, Lantern Party, answer matching, question generation, starter packs, PPTX parsing, AI client, accounts and billing, friends |
+| `npm run e2e` | Plays a five-player dive, a `.pptx` dive, a solo dive, a three-player Lantern Party, two friends (a request, an invite joined from a toast, messages) and a Free account running out of PowerPoints for the day, in Chrome against the dev server. `ONLY=starters`, `pptx`, `solo`, `party`, `friends` or `quota` plays one of them. `SHOTS=1` refreshes the screenshots, `VIDEO_DIR=folder` records every browser. When the server has an AI key, the `.pptx` dive plays questions written by the model. |
 | `npm run demo` | Re-records `docs/demo.gif` (needs ffmpeg) |
 | `npm run lint` / `npm run typecheck` | Static checks |
 
@@ -356,8 +389,9 @@ DeckDive needs two things: a host that runs Next.js and a Postgres database. The
 | `EMAIL_FROM` | With Resend | A sender on a domain verified in Resend (**Domains**), for instance `DeckDive <login@deck-dive.com>`. |
 | `EMAILS_DAILY_LIMIT` | No | Daily cap on sign-in emails, `100` by default. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | No | [Google Cloud console](https://console.cloud.google.com/apis/credentials), an OAuth client "Web application" with the redirect URI `https://<site>/api/auth/google/callback`. |
+| `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | No | [Azure portal](https://portal.azure.com), **Microsoft Entra ID → App registrations**: any organizational directory and personal accounts, Web redirect URI `https://www.deck-dive.com/api/auth/microsoft/callback`, a client secret, and the optional ID claims `email` and `xms_edov`. Step by step in [Microsoft sign-in](#microsoft-sign-in). |
 | `STRIPE_SECRET_KEY` | For Pro | [dashboard.stripe.com/apikeys](https://dashboard.stripe.com/apikeys). |
-| `STRIPE_PRICE_ID` | For Pro | A product with a recurring price of $4.99 per month. |
+| `STRIPE_PRICE_ID` | For Pro | A product with a recurring price of $3.99 per month. |
 | `STRIPE_WEBHOOK_SECRET` | For Pro | **Developers → Webhooks**: endpoint `https://<site>/api/billing/webhook`, events `checkout.session.completed` and `customer.subscription.created`, `.updated`, `.deleted`. Also enable the customer portal. |
 
 With no sign-in variable, a deployment keeps the old open behaviour: anyone can open a dive, with no account and no daily count.
@@ -391,7 +425,7 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 <summary>Open the tree</summary>
 
 ```text
-├── migrations/               SQL schema (rooms, players, answers, chat messages, rate limits)
+├── migrations/               SQL schema (rooms, players, answers, chat, rate limits, accounts, friends, messages)
 ├── scripts/
 │   ├── e2e.mts               Plays full dives in real browsers, refreshes screenshots
 │   ├── demo.mts              Records the README demo
@@ -401,15 +435,18 @@ Without `DATABASE_URL`, a production build keeps rooms in the memory of one proc
 │   ├── app/
 │   │   ├── page.tsx          Landing: the title, the way in
 │   │   ├── new/              Create a dive or a party: decks, settings, diver
-│   │   ├── party/            Multiplayer page: join by code, public rooms, host
+│   │   ├── party/            Multiplayer page: join by code, public rooms, invites, host
+│   │   ├── friends/          Friend code, requests, friends online, messages
 │   │   ├── room/[code]/      Lobby, countdown, questions, finale, Lantern Party
 │   │   │   └── review/       Personal revision sheet
 │   │   ├── api/rooms/        create · state · join · start · answer · draft · chat · review · rematch
-│   │   └── api/public-rooms/ Public rooms waiting for divers
+│   │   ├── api/public-rooms/ Public rooms waiting for divers
+│   │   └── api/friends/      list · inbox · request · respond · remove · block · profile · invite · messages
 │   ├── components/
 │   │   ├── create/           Dropzone, starter picker, settings, player fields
 │   │   ├── game/             Lobby, dive screen, answer dock, depth ruler, finale, party room, chat
 │   │   ├── party/            Multiplayer page
+│   │   ├── friends/          Friends page, conversation panel, lobby invites, inbox toasts
 │   │   ├── review/           Revision sheet, question cards, practice mode
 │   │   ├── sea/              Pixel sprites and the scene behind every screen (sky, boat, sea, reef)
 │   │   ├── site/             Corner menu, full-screen notices
