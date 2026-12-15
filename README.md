@@ -113,7 +113,7 @@ Then comes the part that makes it a study tool: **every player gets their own re
 
 ## Daily Dive
 
-One dive a day, the same for everyone, with no deck needed: 7 general-knowledge prompts, mostly about the USA with a few about the UAE, such as "name a US state that borders Canada". Every prompt has many right answers, and **the rarer your answer, the deeper you sink**.
+One dive a day, the same for everyone, with no deck needed: 7 international general-knowledge prompts, with no country dominating, such as "name a country the Danube flows through". Every prompt has many right answers, and **the rarer your answer, the deeper you sink**.
 
 | Answer | Points | Square |
 |---|---|---|

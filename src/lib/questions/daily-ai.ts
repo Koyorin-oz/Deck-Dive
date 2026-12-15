@@ -10,8 +10,8 @@ const MAX_ANSWERS = 160;
 const IDEAS_PROMPT = `You write the prompts of a daily trivia game where players type one answer to "Name a ..." prompts, and rarer right answers score more.
 
 Rules:
-- General knowledge, mostly about the United States (geography, history, government, sport, food, brands, film, music, science), sometimes about the United Arab Emirates. Not school-level obvious, not expert-only: an educated adult has to think.
-- Every prompt has a closed set of 6 to 150 right answers that can be listed completely and checked: US states, presidents, NFL teams, national parks, chemical elements, emirates...
+- International general knowledge, for players from any country: world geography, history, science, nature, sport, food, art, literature, film, music, languages, global brands. No country dominates: at most one of the seven prompts is about a single country, and the set spans several continents. Not school-level obvious, not expert-only: an educated adult anywhere in the world has to think.
+- Every prompt has a closed set of 6 to 150 right answers that can be listed completely and checked: countries bordering Germany, Seven Wonders of the Ancient World, official languages of the UN, chemical elements, moons of Jupiter, hosts of the FIFA World Cup before 2000...
 - The answer set never changes over time: no current officeholders, rankings, records or "the latest".
 - Each prompt starts with "Name a", "Name an" or "Name one of the" and is at most 90 characters.
 - "fr" is a natural French translation, starting with "Cite".
@@ -22,8 +22,8 @@ Reply with JSON only: {"prompts":[{"en":"Name a ...","fr":"Cite ..."}]}`;
 const ANSWERS_PROMPT = `You write the answer key of one prompt of a daily trivia game. Players type one answer; the rarer a right answer, the more it scores.
 
 List every right answer, and only right answers. For each:
-- "forms": the answer as it should be written first, then other accepted forms: the common short form, the French name when it differs ("Florida" then "Floride"). At most 4 forms. No notes, no brackets.
-- "tier", by how many Americans would think of it:
+- "forms": the answer as it should be written first, then other accepted forms: the common short form, the French name when it differs ("Germany" then "Allemagne"). At most 4 forms. No notes, no brackets.
+- "tier", by how many players around the world would think of it:
   0: the first answers almost everyone gives.
   1: well known, a common second thought.
   2: takes some thought.
