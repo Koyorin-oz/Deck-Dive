@@ -7,6 +7,7 @@ import { Chat } from "@/components/game/chat";
 import { DeckList } from "@/components/game/deck-list";
 import { QrCode } from "@/components/game/qr";
 import { INNER_RING, perches, Rock } from "@/components/game/ring";
+import { InviteFriends } from "@/components/friends/invite-friends";
 import { Sprite } from "@/components/sea/sprite";
 import { api, errorKey } from "@/lib/client/api";
 import { MIN_PARTY_PLAYERS } from "@/lib/game/constants";
@@ -173,10 +174,13 @@ export function Lobby({ code, state, token, apply }: LobbyProps) {
               <span className="font-display text-base tracking-[0.2em] text-drift uppercase">
                 {t("lobby.readyCount", { n: state.players.length })}
               </span>
-              <button type="button" className="ghost-button px-3 py-1.5 text-base" onClick={() => void copyLink()}>
-                {copied ? <CheckIcon className="size-4" /> : <LinkIcon className="size-4" />}
-                {t("lobby.invite")}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <InviteFriends code={code} token={token} />
+                <button type="button" className="ghost-button px-3 py-1.5 text-base" onClick={() => void copyLink()}>
+                  {copied ? <CheckIcon className="size-4" /> : <LinkIcon className="size-4" />}
+                  {t("lobby.invite")}
+                </button>
+              </div>
             </div>
           </div>
         </div>

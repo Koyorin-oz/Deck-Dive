@@ -5,13 +5,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { PlayerFields } from "@/components/create/player-fields";
+import { FriendAvatar } from "@/components/friends/friend-avatar";
 import { Sprite } from "@/components/sea/sprite";
 import { Input } from "@/components/ui/input";
+import { refreshInbox, useInbox } from "@/hooks/use-inbox";
 import { useProfile } from "@/hooks/use-profile";
 import { useScene } from "@/hooks/use-scene";
 import { api, credentialsStore, errorKey } from "@/lib/client/api";
 import { sfx } from "@/lib/client/sound";
 import { MAX_PARTY_PLAYERS, normalizeRoomCode, ROOM_CODE_LENGTH } from "@/lib/game/constants";
+import { displayName } from "@/lib/game/friends";
 import type { PublicRoom } from "@/lib/game/types";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { useI18n } from "@/lib/i18n/provider";
@@ -30,6 +33,7 @@ export function PartyLobby() {
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [joining, setJoining] = useState<string | null>(null);
   const [nameMissing, setNameMissing] = useState(false);
+  const invites = useInbox()?.invites ?? [];
   useScene({ waterline: "-45vh", depth: 0.12, reef: true });
 
   useEffect(() => {
@@ -131,6 +135,41 @@ export function PartyLobby() {
               </button>
             </form>
           </section>
+
+          {invites.length > 0 && (
+            <section data-testid="party-invites" className="panel flex flex-col gap-3 p-5">
+              <h2 className="pane-title">{t("party.invites")}</h2>
+              <ul className="flex flex-col">
+                {invites.map((invite) => (
+                  <li key={invite.id} className="flex items-center gap-3 border-b border-line/60 py-2 last:border-b-0">
+                    <FriendAvatar avatar={invite.from.avatar} online={invite.from.online} size={32} />
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <p className="flex items-baseline gap-2 font-display leading-none">
+                        <span className="text-2xl tracking-[0.1em] text-lumen">{invite.room}</span>
+                        <span className="min-w-0 truncate text-lg tracking-[0.08em] text-foam uppercase">
+                          {displayName(invite.from)}
+                        </span>
+                      </p>
+                      <span className={invite.mode === "party" ? "font-display text-base leading-none text-gold" : "font-display text-base leading-none text-lumen"}>
+                        {t(invite.mode === "party" ? "mode.party" : "mode.classic")}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={joining !== null}
+                      className="h-9 shrink-0 cursor-pointer bg-coral px-3 font-display text-lg leading-none tracking-[0.14em] whitespace-nowrap text-abyss uppercase outline-none transition-[filter,transform] select-none shadow-[0_0_0_2px_var(--color-abyss),0_2px_0_2px_#7d1d3c] hover:brightness-110 focus-visible:brightness-110 active:translate-y-[2px] disabled:cursor-default disabled:brightness-75"
+                      onClick={() => {
+                        void api.friends.read(invite.from.code).then(refreshInbox, () => undefined);
+                        void enter(invite.room);
+                      }}
+                    >
+                      {t("friends.join")} <span aria-hidden>▸</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
 
         <div className="flex flex-col items-center gap-6 lg:pt-4">
