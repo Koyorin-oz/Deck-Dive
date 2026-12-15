@@ -1,9 +1,11 @@
 import "server-only";
 import { NextResponse } from "next/server";
+import { FriendError } from "./friends";
 import { GameError } from "./store";
 
 export type ApiErrorCode =
   | GameError["code"]
+  | FriendError["code"]
   | "bad_request"
   | "cross_site"
   | "rate_limited"
@@ -18,8 +20,8 @@ export type ApiErrorCode =
   | "billing_unavailable"
   | "server_error";
 
-export function fail(code: ApiErrorCode, status: number): NextResponse {
-  return NextResponse.json({ error: code }, { status, headers: { "cache-control": "no-store" } });
+export function fail(code: ApiErrorCode, status: number, details?: Record<string, number>): NextResponse {
+  return NextResponse.json({ ...details, error: code }, { status, headers: { "cache-control": "no-store" } });
 }
 
 export function ok<T>(body: T): NextResponse {
@@ -58,7 +60,7 @@ export async function handle(run: () => Promise<NextResponse>): Promise<NextResp
   try {
     return await run();
   } catch (error) {
-    if (error instanceof GameError) return fail(error.code, error.status);
+    if (error instanceof GameError || error instanceof FriendError) return fail(error.code, error.status);
     console.error("[api] unexpected error:", error instanceof Error ? error.message : "unknown");
     return fail("server_error", 500);
   }

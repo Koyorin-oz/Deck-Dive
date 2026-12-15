@@ -63,4 +63,17 @@ export const limits = {
     { bucket: "mail:all", max: envInt("EMAILS_DAILY_LIMIT", 100), windowSeconds: DAY },
   ],
   signIn: (key: string): Limit[] => [{ bucket: `signin:${key}`, max: 60, windowSeconds: HOUR }],
+  /** Per account and per caller, so friend codes cannot be tried one after another. */
+  friendRequest: (userId: string, key: string): Limit[] => [
+    { bucket: `friend-req:${userId}`, max: 30, windowSeconds: HOUR },
+    { bucket: `friend-req-day:${userId}`, max: 100, windowSeconds: DAY },
+    { bucket: `friend-req-ip:${key}`, max: 60, windowSeconds: HOUR },
+  ],
+  /** Answering, removing, blocking, renaming. */
+  friendWrite: (userId: string): Limit[] => [{ bucket: `friend-write:${userId}`, max: 120, windowSeconds: HOUR }],
+  directMessage: (userId: string): Limit[] => [
+    { bucket: `dm:${userId}`, max: 20, windowSeconds: 60 },
+    { bucket: `dm-day:${userId}`, max: 1000, windowSeconds: DAY },
+  ],
+  roomInvite: (userId: string): Limit[] => [{ bucket: `invite:${userId}`, max: 40, windowSeconds: HOUR }],
 };
