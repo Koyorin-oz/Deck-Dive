@@ -39,6 +39,11 @@ describe("planFromSubscription", () => {
       expect(planFromSubscription(subscription(status, [end]))).toEqual({ plan: "free", until: null });
     }
   });
+
+  it("drops to Free while billing is paused, though Stripe still says active", () => {
+    const paused = { ...subscription("active", [end]), pause_collection: { behavior: "void" } } as unknown as Stripe.Subscription;
+    expect(planFromSubscription(paused)).toEqual({ plan: "free", until: null });
+  });
 });
 
 describe("toAccount", () => {
