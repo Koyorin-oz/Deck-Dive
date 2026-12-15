@@ -1,5 +1,6 @@
 import { ANSWER_GRACE_MS, COUNTDOWN_MS, PARTY_HOT_MS, POP_MS, REVEAL_MS } from "./constants";
 import { nextDailyAt } from "./daily";
+import { wrongAttempts } from "./explain";
 import { hintFor } from "./match";
 import { afloat, beginParty, partyRanking, popLantern, relight, type PartyState } from "./party";
 import { depthFor } from "./scoring";
@@ -62,6 +63,8 @@ export interface AnswerSnap {
   attempts: number;
   /** False while the player may still try again: such a row does not count yet. */
   final: boolean;
+  /** Open questions: every wrong try, oldest first, up to the try limit. */
+  misses?: string[];
 }
 
 export interface Transition {
@@ -366,6 +369,7 @@ export function buildReview(
       source: q.source,
       choice: answer?.choice ?? null,
       text: answer?.text ?? null,
+      misses: wrongAttempts(q, answer),
       correct: answer?.correct ?? false,
       points: answer?.points ?? 0,
       elapsedMs: answer?.elapsedMs ?? null,
@@ -433,6 +437,7 @@ function buildPartyReview(
       source: q.source,
       choice: answer?.choice ?? null,
       text: answer?.text ?? null,
+      misses: holderId === player.id ? wrongAttempts(q, answer) : [],
       correct,
       points: 0,
       elapsedMs: answer?.elapsedMs ?? null,

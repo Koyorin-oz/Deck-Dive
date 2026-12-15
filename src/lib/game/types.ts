@@ -208,6 +208,8 @@ export interface ReviewItem {
   choice: number | null;
   /** Open questions: what the player typed last, or null. */
   text: string | null;
+  /** Your own wrong answers to it, oldest first: every typed miss, or the wrong option picked. Empty on someone else's question. */
+  misses: string[];
   correct: boolean;
   points: number;
   elapsedMs: number | null;
@@ -234,6 +236,16 @@ export interface ReviewPayload {
   correctCount: number;
   winner: { name: string; avatar: AvatarId; score: number; depth: number } | null;
   items: ReviewItem[];
+}
+
+/** Why one wrong answer was wrong. */
+export interface Explanation {
+  attempt: string;
+  text: string;
+  /** The model thinks the answer may be right after all. The score stays as it was. */
+  mightBeRight: boolean;
+  /** `ai`: written by the model, possibly from the cache. `fallback`: built from the answer key. */
+  source: "ai" | "fallback";
 }
 
 export interface RoomCredentials {
