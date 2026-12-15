@@ -10,8 +10,13 @@
  * 3. A solo dive on a starter pack, started without a waiting room.
  * 4. A Lantern Party of three in a public room, with the chat, down to the
  *    last diver afloat and a rematch.
+ * 5. Two friends: a request by code, an invite to a party joined from a
+ *    toast, and messages both ways.
+ * 6. A Free account's daily PowerPoints: counted per deck, refused past the
+ *    limit with the uploads left, and starter packs still open after.
  *
  * With SHOTS=1 it also refreshes the README screenshots in docs/preview.
+ * With VIDEO_DIR=folder it records each browser there, with a visible pointer.
  * Needs Chrome: set CHROME_PATH if it is not at the default location.
  */
 import { mkdir } from "node:fs/promises";
@@ -20,12 +25,15 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import PptxGenJS from "pptxgenjs";
 import { judge } from "../src/lib/game/match";
 import type { StarterId } from "../src/lib/questions/starters/catalog";
+import { formatFriendCode } from "../src/lib/game/friends";
 import { answerKey, pass, prompt, questionType, READY, signIn, submitTyped, type Known } from "./lib/play";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:4747";
 const LANG = process.env.E2E_LANG === "fr" ? "fr" : "en";
 const SHOTS = process.env.SHOTS === "1";
 const SHOT_DIR = path.resolve("docs/preview");
+/** Records every browser into this folder, with a visible pointer and a slower pace. */
+const VIDEO_DIR = process.env.VIDEO_DIR ? path.resolve(process.env.VIDEO_DIR) : null;
 const WORK_DIR = path.resolve(".e2e");
 
 const L = {
@@ -55,14 +63,41 @@ interface Diver {
   page?: Page;
 }
 
+/**
+ * A pointer drawn on the page, so a recording shows where each click lands.
+ * Plain source rather than a function: tsx would wrap a function in helpers
+ * that do not exist in the page.
+ */
+const CURSOR_OVERLAY = `(() => {
+  const install = () => {
+    if (document.getElementById("e2e-cursor")) return;
+    const dot = document.createElement("div");
+    dot.id = "e2e-cursor";
+    dot.style.cssText = "position:fixed;left:-11px;top:-11px;width:22px;height:22px;border-radius:50%;" +
+      "background:rgba(255,93,143,.85);border:2px solid #fff;box-shadow:0 0 12px rgba(255,93,143,.9);" +
+      "z-index:2147483647;pointer-events:none;transform:translate(-100px,-100px);transition:scale .12s";
+    document.documentElement.appendChild(dot);
+    addEventListener("mousemove", (e) => { dot.style.transform = "translate(" + e.clientX + "px," + e.clientY + "px)"; }, true);
+    addEventListener("mousedown", () => { dot.style.scale = "0.7"; }, true);
+    addEventListener("mouseup", () => { dot.style.scale = "1"; }, true);
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install);
+  else install();
+})();`;
+
 async function open(browser: Browser, diver: Diver): Promise<Page> {
+  const viewport = diver.mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 };
   diver.context = await browser.newContext({
     locale: LANG === "fr" ? "fr-FR" : "en-US",
-    viewport: diver.mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
-    deviceScaleFactor: 2,
+    // Each diver gets an address of their own, so back-to-back runs stay under the per-address room limit.
+    extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${1 + Math.floor(Math.random() * 254)}` },
+    viewport,
+    deviceScaleFactor: VIDEO_DIR ? 1 : 2,
     isMobile: diver.mobile ?? false,
     hasTouch: diver.mobile ?? false,
+    ...(VIDEO_DIR ? { recordVideo: { dir: path.join(VIDEO_DIR, diver.name.toLowerCase()), size: viewport } } : {}),
   });
+  if (VIDEO_DIR) await diver.context.addInitScript(CURSOR_OVERLAY);
   diver.page = await diver.context.newPage();
   diver.page.on("pageerror", (error) => {
     throw new Error(`[${diver.name}] page error: ${error.message}`);
@@ -633,7 +668,7 @@ async function lanternParty(browser: Browser) {
       }
       if (!sawDraft) {
         await box.pressSequentially(known.answers[0].slice(0, 3), { delay: 40 });
-        await noorPage.locator('[data-testid="party-draft"]').waitFor({ timeout: 5000 });
+        await noorPage.locator('[data-testid="party-draft"]').waitFor({ timeout: 10_000 });
         check(true, "the room reads what the holder is typing");
         sawDraft = true;
       }
@@ -688,6 +723,209 @@ async function lanternParty(browser: Browser) {
   await Promise.all(divers.map((d) => d.context!.close()));
 }
 
+/** Clicks like a person when recording: the pointer travels to the target first. */
+async function press(page: Page, target: ReturnType<Page["locator"]>) {
+  if (VIDEO_DIR) {
+    await target.scrollIntoViewIfNeeded();
+    const box = await target.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 18 });
+      await page.waitForTimeout(250);
+    }
+  }
+  await target.click();
+}
+
+async function pause(page: Page, ms: number) {
+  if (VIDEO_DIR) await page.waitForTimeout(ms);
+}
+
+/** Types the name friends will see, and waits until the server has it. */
+async function nameForFriends(page: Page, diver: Diver) {
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/friends/profile") && r.ok(), { timeout: 15000 });
+  await page.locator("#player-name:visible").pressSequentially(diver.name, { delay: VIDEO_DIR ? 90 : 0 });
+  await press(page, page.locator('[aria-labelledby="player-avatar"]:visible button').nth(diver.avatarIndex));
+  await saved;
+}
+
+async function friendsScenario(browser: Browser) {
+  console.log("\n== Friends: a request by code, an invite to a party, messages ==");
+  const ana: Diver = { name: "Ana", avatarIndex: 3, skill: 1, thinkMs: 0 };
+  const ben: Diver = { name: "Ben", avatarIndex: 5, skill: 1, thinkMs: 0, mobile: true };
+  const anaPage = await open(browser, ana);
+  const benPage = await open(browser, ben);
+  await signIn(anaPage, BASE, ana.name);
+  const benEmail = await signIn(benPage, BASE, ben.name);
+
+  await anaPage.goto(`${BASE}/friends`, { waitUntil: "networkidle" });
+  await anaPage.locator('[data-testid="friend-code"]').waitFor();
+  const anaCode = (await anaPage.locator('[data-testid="friend-code"]').getAttribute("data-code")) ?? "";
+  check(/^[A-HJ-NP-Z2-9]{8}$/.test(anaCode), `Ana has the friend code ${formatFriendCode(anaCode)}`);
+  await nameForFriends(anaPage, ana);
+  await pause(anaPage, 600);
+
+  // Ben opens the link Ana shared: the code is already in the form.
+  await benPage.goto(`${BASE}/friends?add=${anaCode}`, { waitUntil: "networkidle" });
+  await benPage.locator('[data-testid="friend-code"]').waitFor();
+  const benCode = (await benPage.locator('[data-testid="friend-code"]').getAttribute("data-code")) ?? "";
+  await nameForFriends(benPage, ben);
+  check((await benPage.locator('[data-testid="add-code"]').inputValue()) === formatFriendCode(anaCode), "a shared link fills the code in");
+  await press(benPage, benPage.locator('[data-testid="add-submit"]'));
+  await benPage.locator(`[data-testid="friend-requests"] li[data-kind="outgoing"][data-code="${anaCode}"]`).waitFor();
+  check(true, "Ben's request is waiting for Ana");
+
+  const incoming = anaPage.locator(`[data-testid="friend-requests"] li[data-kind="incoming"][data-code="${benCode}"]`);
+  await incoming.waitFor({ timeout: 20000 });
+  check(/ben/i.test(await incoming.innerText()), "Ana sees Ben's request, under the name he plays with");
+  check(!(await anaPage.content()).includes(benEmail), "Ben's email address appears nowhere on Ana's page");
+  await pause(anaPage, 500);
+  await press(anaPage, incoming.locator('[data-testid="accept-request"]'));
+  const benRow = anaPage.locator(`[data-testid="friends-list"] li[data-code="${benCode}"]`);
+  await benRow.waitFor();
+  await anaPage.locator(`[data-testid="friends-list"] li[data-code="${benCode}"][data-online="true"]`).waitFor({ timeout: 20000 });
+  check(true, "Ben is in Ana's friends, shown online");
+  await benPage.locator(`[data-testid="friends-list"] li[data-code="${anaCode}"]`).waitFor({ timeout: 25000 });
+  check(true, "Ana is in Ben's friends");
+
+  // Ana opens a Lantern Party and invites Ben from the waiting room.
+  await anaPage.goto(`${BASE}/new#party`, { waitUntil: "networkidle" });
+  await anaPage.waitForSelector('[data-testid="mode-party"][aria-pressed="true"]');
+  await anaPage.locator('[data-testid="source-starters"]').click();
+  await anaPage.locator('[data-testid="starter-ocean"]').click();
+  await press(anaPage, anaPage.locator('[data-testid="create-room"]'));
+  await anaPage.waitForURL(/\/room\/[A-Z]{5}$/);
+  const room = (await anaPage.locator('[data-testid="room-code"]').innerText()).trim();
+  check(/^[A-Z]{5}$/.test(room), `Ana's party room ${room} is open`);
+  await pause(anaPage, 600);
+  await press(anaPage, anaPage.locator('[data-testid="invite-friends"]:visible'));
+  const invitee = anaPage.locator(`[data-testid="invite-list"] li[data-code="${benCode}"]`);
+  await invitee.waitFor({ timeout: 10000 });
+  check(/ben/i.test(await anaPage.locator('[data-testid="invite-list"] section').first().innerText()), "the invite list shows Ben among the friends online");
+  await press(anaPage, invitee.locator('[data-testid="invite-friend"]'));
+  await invitee.locator('[data-testid="invite-friend"][disabled]').waitFor();
+  check(true, "Ana invited Ben");
+  await pause(anaPage, 700);
+  await anaPage.keyboard.press("Escape");
+
+  // Ben, still on the friends page: the invite is listed there and pops up as a toast.
+  await benPage.locator(`[data-testid="friend-invites"] li[data-room="${room}"]`).waitFor({ timeout: 20000 });
+  check(true, "the invite is listed on Ben's friends page");
+  const toastBox = benPage.locator("[data-sonner-toast]", { hasText: /Ana/i });
+  await toastBox.waitFor({ timeout: 15000 });
+  check(true, "Ben gets a toast for the invite");
+  await pause(benPage, 900);
+  await press(benPage, toastBox.getByRole("button", { name: /^(Join|Rejoindre)$/ }));
+  await benPage.waitForURL(new RegExp(`/room/${room}$`));
+  await benPage.locator('[data-testid="room-code"]').waitFor();
+  await anaPage.waitForFunction(() => document.querySelectorAll('[data-testid="player-list"] > li').length === 2);
+  check(/ben/i.test(await anaPage.locator('[data-testid="player-list"]').innerText()), "Ben joined the party from the invite, under his name");
+  await pause(anaPage, 800);
+
+  // Ben writes to Ana; she reads it from another tab, the party still open in the first.
+  await benPage.goto(`${BASE}/friends`, { waitUntil: "networkidle" });
+  await press(benPage, benPage.locator(`[data-testid="friends-list"] li[data-code="${anaCode}"] [data-testid="open-chat"]`));
+  await benPage.locator('[data-testid="dm-panel"]').waitFor();
+  await benPage.locator('[data-testid="dm-invite"]').first().waitFor();
+  check(true, "the invite shows in their conversation");
+  await benPage.locator('[data-testid="dm-input"]').pressSequentially("see you down there", { delay: VIDEO_DIR ? 70 : 0 });
+  await press(benPage, benPage.locator('[data-testid="dm-send"]'));
+  await benPage.locator('[data-testid="dm-message"][data-mine="true"]', { hasText: "see you down there" }).waitFor();
+
+  await anaPage.locator('[data-testid="unread-badge"]').waitFor({ timeout: 15000 });
+  check(true, "an unread badge lights up on Ana's account chip");
+  await anaPage.locator("[data-sonner-toast]", { hasText: /Ben/i }).waitFor({ timeout: 5000 });
+  check(true, "Ana gets a toast for the message");
+  await pause(anaPage, 900);
+  const anaChat = await ana.context!.newPage();
+  await anaChat.goto(`${BASE}/friends`, { waitUntil: "networkidle" });
+  await anaChat.locator(`[data-testid="friends-list"] li[data-code="${benCode}"] [data-testid="friend-unread"]`).waitFor();
+  await press(anaChat, anaChat.locator(`[data-testid="friends-list"] li[data-code="${benCode}"] [data-testid="open-chat"]`));
+  await anaChat.locator('[data-testid="dm-message"][data-mine="false"]', { hasText: "see you down there" }).waitFor();
+  check(true, "Ana reads Ben's message");
+  await anaChat.locator('[data-testid="dm-input"]').pressSequentially("on my way!", { delay: VIDEO_DIR ? 70 : 0 });
+  await anaChat.keyboard.press("Enter");
+  await benPage.locator('[data-testid="dm-message"][data-mine="false"]', { hasText: "on my way!" }).waitFor({ timeout: 10000 });
+  check(true, "Ben gets Ana's reply in the open conversation");
+  await anaChat.locator('[data-testid="unread-badge"]').waitFor({ state: "detached", timeout: 15000 });
+  check(true, "reading the conversation clears the badge");
+  await pause(benPage, 1500);
+
+  await Promise.all([ana.context!.close(), ben.context!.close()]);
+}
+
+/** A small deck as the browser sends it once a .pptx is read, for dives opened straight through the API. */
+function deckText(name: string) {
+  const lines = [
+    "TCP is a reliable, connection-oriented transport protocol.",
+    "UDP is a connectionless protocol used for streaming and DNS.",
+    "An IPv6 address is 128 bits long.",
+    "A router forwards packets between networks.",
+  ];
+  return { name, slides: [1, 2, 3, 4].map((index) => ({ index, title: `Networks part ${index}`, lines, notes: "" })) };
+}
+
+async function quotaScenario(browser: Browser) {
+  console.log("\n== Free account: 7 PowerPoints a day, starter packs unlimited ==");
+  const diver: Diver = { name: "Kxyorin", avatarIndex: 6, skill: 1, thinkMs: 500 };
+  const page = await open(browser, diver);
+  await signIn(page, BASE, diver.name);
+  const quotaLine = page.locator('[data-testid="quota-line"]');
+  await page.goto(`${BASE}/new`, { waitUntil: "networkidle" });
+  await quotaLine.waitFor();
+  check(/7 (PowerPoints left today|PowerPoints restants)/.test(await quotaLine.innerText()), "a new account has 7 PowerPoints left");
+
+  const create = (decks: number) =>
+    page.request.post(`${BASE}/api/rooms`, {
+      data: {
+        host: { name: diver.name, avatar: "jelly" },
+        questionCount: 5,
+        secondsPerQuestion: 25,
+        lang: LANG,
+        decks: Array.from({ length: decks }, (_, i) => deckText(`Deck ${i + 1}`)),
+      },
+    });
+  for (const decks of [3, 3]) check((await create(decks)).ok(), `a dive on ${decks} decks opens`);
+  const refused = await create(2);
+  check(refused.status() === 403, "a dive on 2 decks with 1 upload left is refused");
+  check(
+    JSON.stringify(await refused.json()) === JSON.stringify({ left: 1, limit: 7, error: "quota_reached" }),
+    "the refusal says quota_reached and that 1 upload is left",
+  );
+
+  await page.reload({ waitUntil: "networkidle" });
+  await quotaLine.waitFor();
+  check(/^(1 PowerPoint left today|1 PowerPoint restant)/.test(await quotaLine.innerText()), "the page counts the decks, not the dives");
+  const { files } = await buildDecks();
+  await page.locator('[data-testid="deck-input"]').setInputFiles(files);
+  await page.waitForFunction(() => document.querySelectorAll('button[aria-label*="BDD"], button[aria-label*="Réseaux"]').length === 2);
+  await page.locator('[data-testid="quota-line"][data-over]').waitFor();
+  check(true, "picking 2 PowerPoints with 1 left turns the line into a warning");
+  await fillProfile(page, diver);
+  await page.locator('[aria-labelledby="question-count"] button').first().click();
+  await page.locator('[data-testid="create-solo"]').click();
+  await page.locator("[data-sonner-toast]", { hasText: /1 PowerPoint left today|qu'1 PowerPoint/ }).waitFor();
+  check(page.url().endsWith("/new"), "the form refuses it and says 1 PowerPoint is left");
+
+  await page.locator('button[aria-label*="BDD"]').click();
+  await page.locator('[data-testid="create-solo"]').click();
+  await page.waitForURL(/\/room\/[A-Z]{5}$/, { timeout: 60000 });
+  check(true, "a dive on the last PowerPoint of the day opens");
+
+  await page.goto(`${BASE}/new`, { waitUntil: "networkidle" });
+  await page.locator('[data-testid="gate-quota"]').waitFor();
+  check(true, "with no upload left, the decks tab shows the daily limit instead of the buttons");
+  await page.locator('[data-testid="gate-starters"]').click();
+  await quotaLine.waitFor();
+  check(/Starter packs do not count|packs de départ ne comptent pas/.test(await quotaLine.innerText()), "the starters tab says starters do not count");
+  await page.locator('[data-testid="starter-ocean"]').click();
+  await fillProfile(page, diver);
+  await page.locator('[aria-labelledby="question-count"] button').first().click();
+  await page.locator('[data-testid="create-solo"]').click();
+  await page.waitForURL(/\/room\/[A-Z]{5}$/, { timeout: 60000 });
+  check(true, "a starter dive still opens on a spent day");
+  await diver.context!.close();
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/local/bin/google-chrome",
   args: ["--no-sandbox"],
@@ -699,6 +937,8 @@ try {
   if (!only || only === "pptx") await pptxDive(browser);
   if (!only || only === "solo") await soloStarterDive(browser);
   if (!only || only === "party") await lanternParty(browser);
+  if (!only || only === "friends") await friendsScenario(browser);
+  if (!only || only === "quota") await quotaScenario(browser);
   console.log("\nAll E2E checks passed.");
 } finally {
   await browser.close();

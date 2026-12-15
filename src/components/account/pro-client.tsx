@@ -11,7 +11,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { refreshAccount, useAccount } from "@/hooks/use-account";
 import { useScene } from "@/hooks/use-scene";
 import { api, errorKey } from "@/lib/client/api";
-import { FREE_DIVES_PER_DAY, formatPrice, PLAN_LIMITS, PRO_PRICE_CENTS } from "@/lib/game/plans";
+import { FREE_UPLOADS_PER_DAY, formatPrice, PLAN_LIMITS, PRO_PRICE_CENTS } from "@/lib/game/plans";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { useI18n } from "@/lib/i18n/provider";
 
@@ -49,7 +49,8 @@ export function ProClient() {
   }
 
   const rows: { label: MessageKey; free: string; pro: string }[] = [
-    { label: "pro.row.dives", free: String(FREE_DIVES_PER_DAY), pro: t("pro.unlimited") },
+    { label: "pro.row.uploads", free: String(FREE_UPLOADS_PER_DAY), pro: t("pro.unlimited") },
+    { label: "pro.row.starters", free: t("pro.unlimited"), pro: t("pro.unlimited") },
     { label: "pro.row.decks", free: String(PLAN_LIMITS.free.decks), pro: String(PLAN_LIMITS.pro.decks) },
     {
       label: "pro.row.questions",

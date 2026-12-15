@@ -11,6 +11,7 @@ import type {
   RoomCredentials,
   Verdict,
 } from "@/lib/game/types";
+import type { DirectMessage, FriendsList, Inbox, Person, Relation, Thread } from "@/lib/game/friends";
 import type { Plan } from "@/lib/game/plans";
 import type { StarterId } from "@/lib/questions/starters/catalog";
 import type { Locale, MessageKey } from "@/lib/i18n/messages";
@@ -20,9 +21,18 @@ export class ApiError extends Error {
   constructor(
     public readonly code: string,
     public readonly status: number,
+    /** Numbers the server sent with the error, such as the uploads left today. */
+    public readonly details: Record<string, number> = {},
   ) {
     super(code);
   }
+}
+
+/** Uploads left today, when the server refused a dive for the daily count. */
+export function uploadsLeftIn(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.code !== "quota_reached") return null;
+  const left = error.details.left;
+  return typeof left === "number" && Number.isInteger(left) && left >= 0 ? left : null;
 }
 
 /** The message to show for a failed call. */
@@ -52,6 +62,11 @@ export function errorKey(error: unknown): MessageKey {
     email_failed: "error.email_failed",
     link_expired: "error.link_expired",
     billing_unavailable: "error.billing_unavailable",
+    friend_not_found: "error.friend_not_found",
+    self_friend: "error.self_friend",
+    not_friends: "error.not_friends",
+    no_request: "error.no_request",
+    friends_full: "error.friends_full",
   };
   return known[code] ?? "error.generic";
 }
@@ -77,7 +92,10 @@ async function request<T>(
   }
   const data = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!response.ok || data === null) {
-    throw new ApiError(data?.error ?? "server_error", response.status);
+    const details = Object.fromEntries(
+      Object.entries((data ?? {}) as Record<string, unknown>).filter((entry): entry is [string, number] => typeof entry[1] === "number"),
+    );
+    throw new ApiError(data?.error ?? "server_error", response.status, details);
   }
   return data;
 }
@@ -110,8 +128,9 @@ export interface AccountInfo {
 
 export interface Me {
   account: AccountInfo | null;
-  quota: { plan: Plan; used: number; limit: number | null } | null;
-  methods: { email: boolean; google: boolean };
+  /** PowerPoints uploaded today, out of the Free limit; `limit` and `left` are null on Pro. */
+  quota: { plan: Plan; used: number; limit: number | null; left: number | null } | null;
+  methods: { email: boolean; google: boolean; microsoft: boolean };
   /** Opening a dive takes an account on this deployment. */
   required: boolean;
   /** Pro can be bought here. */
@@ -157,6 +176,32 @@ export const api = {
   review: (code: string, token: string) => request<ReviewPayload>(`/api/rooms/${code}/review`, { token }),
   rematch: (code: string, token: string) =>
     request<RoomCredentials>(`/api/rooms/${code}/rematch`, { method: "POST", token }),
+  friends: {
+    list: (signal?: AbortSignal) => request<FriendsList>("/api/friends", { signal }),
+    inbox: (signal?: AbortSignal) => request<Inbox>("/api/friends/inbox", { signal }),
+    request: (code: string) =>
+      request<{ relation: Relation; person: Person }>("/api/friends/request", { method: "POST", body: { code } }),
+    respond: (code: string, accept: boolean) =>
+      request<{ ok: true }>("/api/friends/respond", { method: "POST", body: { code, accept } }),
+    remove: (code: string) => request<{ ok: true }>("/api/friends/remove", { method: "POST", body: { code } }),
+    block: (code: string, block: boolean) =>
+      request<{ ok: true }>("/api/friends/block", { method: "POST", body: { code, block } }),
+    profile: (body: { name: string; avatar: AvatarId }) =>
+      request<{ ok: true }>("/api/friends/profile", { method: "POST", body }),
+    thread: (code: string, page: { before?: number; after?: number } = {}, signal?: AbortSignal) => {
+      const query = new URLSearchParams();
+      if (page.before !== undefined) query.set("before", String(page.before));
+      if (page.after !== undefined) query.set("after", String(page.after));
+      const suffix = query.size > 0 ? `?${query}` : "";
+      return request<Thread>(`/api/friends/messages/${code}${suffix}`, { signal });
+    },
+    send: (code: string, text: string) =>
+      request<{ message: DirectMessage }>(`/api/friends/messages/${code}`, { method: "POST", body: { text } }),
+    read: (code: string) => request<{ ok: true }>(`/api/friends/messages/${code}/read`, { method: "POST" }),
+    /** The seat token proves the inviter sits in the room. */
+    invite: (code: string, room: string, token: string) =>
+      request<{ sent: boolean }>("/api/friends/invite", { method: "POST", token, body: { code, room } }),
+  },
 };
 
 export interface StoredCredentials {

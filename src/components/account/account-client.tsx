@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogOutIcon } from "lucide-react";
 import { toast } from "sonner";
+import { uploadsLeftText } from "@/components/account/dive-gate";
 import { Sprite } from "@/components/sea/sprite";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { refreshAccount, useAccount } from "@/hooks/use-account";
@@ -22,7 +23,7 @@ export function ProBadge({ className }: { className?: string }) {
   );
 }
 
-/** The signed-in account: plan, today's dives, billing and signing out. */
+/** The signed-in account: plan, today's uploads, billing and signing out. */
 export function AccountClient() {
   const { t, locale } = useI18n();
   const router = useRouter();
@@ -89,9 +90,7 @@ export function AccountClient() {
         </div>
         {me.quota && (
           <p data-testid="account-quota" className="font-display text-lg leading-snug text-drift">
-            {me.quota.limit === null
-              ? t("quota.pro")
-              : t("quota.free", { used: me.quota.used, limit: me.quota.limit })}
+            {me.quota.left === null ? t("quota.pro") : uploadsLeftText(t, me.quota.left)}
           </p>
         )}
         {pro && account.proUntil && (

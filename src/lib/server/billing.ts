@@ -61,7 +61,8 @@ const LIVE = new Set<Stripe.Subscription.Status>(["active", "trialing", "past_du
 const GRACE_S = 86_400;
 
 export function planFromSubscription(subscription: Stripe.Subscription): { plan: "free" | "pro"; until: number | null } {
-  if (!LIVE.has(subscription.status)) return { plan: "free", until: null };
+  // A paused subscription stays "active" while Stripe stops billing it.
+  if (!LIVE.has(subscription.status) || subscription.pause_collection) return { plan: "free", until: null };
   const ends = subscription.items.data.map((item) => item.current_period_end).filter((end) => typeof end === "number");
   return { plan: "pro", until: ends.length > 0 ? (Math.max(...ends) + GRACE_S) * 1000 : null };
 }

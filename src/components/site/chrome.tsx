@@ -3,12 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { MenuIcon, UserIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
+import { CountBadge } from "@/components/friends/friend-avatar";
+import { FriendsWatcher } from "@/components/friends/friends-watcher";
 import { Sprite } from "@/components/sea/sprite";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useAccount } from "@/hooks/use-account";
+import { useInbox } from "@/hooks/use-inbox";
 import { useProfile } from "@/hooks/use-profile";
 import { useLocalStore } from "@/lib/client/local-store";
 import { soundStore } from "@/lib/client/prefs";
+import { badgeCount } from "@/lib/game/friends";
 import type { AvatarId } from "@/lib/game/types";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { useI18n } from "@/lib/i18n/provider";
@@ -36,6 +40,8 @@ const TILES: { href: string; title: MessageKey; sub: MessageKey; creature: Avata
   { href: "/pro", title: "menu.pro", sub: "menu.pro.sub", creature: "octo" },
 ];
 
+const FRIENDS_TILE = { href: "/friends", title: "menu.friends", sub: "menu.friends.sub", creature: "crab" } as const;
+
 /** The buttons in the corners of every screen: the menu on the left, sound and language on the right. */
 export function Chrome() {
   const { locale, setLocale, t } = useI18n();
@@ -45,6 +51,8 @@ export function Chrome() {
   const account = me?.account;
   const profile = useProfile();
   const accountHref = account ? "/account" : "/login";
+  const inbox = useInbox();
+  const badge = account && inbox ? badgeCount(inbox.unread, inbox.requests) : null;
 
   // A first visit on a new device: start from the name the account already has, once,
   // so clearing the field to type another name does not bring it back.
@@ -59,6 +67,7 @@ export function Chrome() {
 
   return (
     <>
+      <FriendsWatcher enabled={Boolean(account)} />
       <div className="chrome no-print fixed left-3 z-30 sm:left-4">
         <button type="button" aria-label={t("menu.open")} className="chip-button size-11" onClick={() => setOpen(true)}>
           <MenuIcon className="size-5" />
@@ -68,13 +77,22 @@ export function Chrome() {
         {me?.required && (
           <Link
             href={accountHref}
-            aria-label={t(account ? "nav.account" : "nav.signin")}
+            aria-label={
+              t(account ? "nav.account" : "nav.signin") + (badge ? ` · ${t("nav.unread", { n: badge })}` : "")
+            }
             title={account ? account.email : t("nav.signin")}
             data-testid="account-chip"
             className="chip-button relative h-8 w-10"
           >
             <UserIcon className={account ? "size-4 text-lumen" : "size-4"} />
-            {account?.plan === "pro" && <span aria-hidden className="absolute -top-1 -right-1 size-2.5 bg-gold" />}
+            {account?.plan === "pro" && !badge && <span aria-hidden className="absolute -top-1 -right-1 size-2.5 bg-gold" />}
+            {badge && (
+              <CountBadge
+                value={badge}
+                data-testid="unread-badge"
+                className="absolute -top-2 -right-2 shadow-[0_0_0_2px_var(--color-abyss)]"
+              />
+            )}
           </Link>
         )}
         <button
@@ -117,7 +135,7 @@ export function Chrome() {
             <DialogTitle className="pane-title pr-8 text-xl">{t("menu.title")}</DialogTitle>
             <DialogDescription className="sr-only">DeckDive</DialogDescription>
           </div>
-          <nav className="grid grid-cols-2 gap-3">
+          <nav className="grid min-w-0 grid-cols-2 gap-3">
             {TILES.map((entry) => (
               <Link
                 key={entry.href}
@@ -135,10 +153,25 @@ export function Chrome() {
                 </span>
               </Link>
             ))}
-          </nav>
-          <div className="flex flex-col gap-2">
             {me?.required && (
-              <Link href={accountHref} className="ghost-button justify-between gap-3 px-3 py-2 text-lg" onClick={() => setOpen(false)}>
+              <Link
+                href={FRIENDS_TILE.href}
+                data-testid="menu-friends"
+                className={`${tile} relative col-span-2`}
+                onClick={() => setOpen(false)}
+              >
+                <Sprite id={FRIENDS_TILE.creature} size={28} />
+                <span className="font-display text-xl leading-none text-foam">{t(FRIENDS_TILE.title)}</span>
+                <span className="font-display text-base leading-tight tracking-normal text-drift normal-case">
+                  {t(FRIENDS_TILE.sub)}
+                </span>
+                {badge && <CountBadge value={badge} className="absolute top-3 right-3" />}
+              </Link>
+            )}
+          </nav>
+          <div className="flex min-w-0 flex-col gap-2">
+            {me?.required && (
+              <Link href={accountHref} className="ghost-button min-w-0 justify-between gap-3 px-3 py-2 text-lg" onClick={() => setOpen(false)}>
                 <span>{t(account ? "menu.account" : "nav.signin")}</span>
                 <span className="min-w-0 truncate text-lumen normal-case">
                   {account ? account.email : t("menu.signin.sub")}

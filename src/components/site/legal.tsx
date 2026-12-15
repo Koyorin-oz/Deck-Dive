@@ -2,7 +2,7 @@
 
 import { REPO_URL } from "@/components/site/chrome";
 import { useScene } from "@/hooks/use-scene";
-import { FREE_DIVES_PER_DAY, formatPrice, PRO_PRICE_CENTS } from "@/lib/game/plans";
+import { FREE_UPLOADS_PER_DAY, formatPrice, PRO_PRICE_CENTS } from "@/lib/game/plans";
 import { useI18n } from "@/lib/i18n/provider";
 
 type Section = { title: string; body: string[] };
@@ -17,14 +17,14 @@ function terms(locale: "fr" | "en"): { title: string; sections: Section[] } {
             title: "Le service",
             body: [
               "DeckDive transforme des présentations PowerPoint en quiz chronométrés, et propose une plongée du jour de culture générale.",
-              `Avec un compte gratuit, tu peux lancer ${FREE_DIVES_PER_DAY} plongées par jour. Rejoindre la salle de quelqu'un et la plongée du jour ne comptent pas.`,
+              `Avec un compte gratuit, tu peux importer ${FREE_UPLOADS_PER_DAY} fichiers PowerPoint par jour : une plongée sur 3 présentations en compte 3. Le jour change à minuit, heure de Paris. Les packs de départ, les revanches, rejoindre la salle de quelqu'un et la plongée du jour ne comptent pas.`,
             ],
           },
           {
             title: "Pro",
             body: [
               `Pro coûte ${price} par mois, payé par carte via Stripe, et se renouvelle chaque mois jusqu'à ce que tu l'annules depuis ton compte. L'annulation prend effet à la fin du mois payé.`,
-              "Pro lève la limite quotidienne. Pour garder le service abordable, les plongées écrites par l'IA sont soumises à un usage raisonnable : au-delà, les questions sont écrites hors ligne.",
+              "Pro lève la limite quotidienne d'imports. Pour garder le service abordable, les plongées écrites par l'IA sont soumises à un usage raisonnable : au-delà, les questions sont écrites hors ligne.",
             ],
           },
           {
@@ -49,14 +49,14 @@ function terms(locale: "fr" | "en"): { title: string; sections: Section[] } {
             title: "The service",
             body: [
               "DeckDive turns PowerPoint decks into timed quizzes, and runs a general-knowledge Daily Dive.",
-              `A free account can open ${FREE_DIVES_PER_DAY} dives a day. Joining someone's room and the Daily Dive do not count.`,
+              `A free account can upload ${FREE_UPLOADS_PER_DAY} PowerPoint files a day: a dive on 3 decks uses 3. The day turns at midnight, Paris time. Starter packs, rematches, joining someone's room and the Daily Dive do not count.`,
             ],
           },
           {
             title: "Pro",
             body: [
               `Pro costs ${price} a month, paid by card through Stripe, and renews every month until you cancel it from your account. Cancelling takes effect at the end of the paid month.`,
-              "Pro lifts the daily limit. To keep the service affordable, AI-written dives are subject to fair use: past it, questions are written offline.",
+              "Pro lifts the daily upload limit. To keep the service affordable, AI-written dives are subject to fair use: past it, questions are written offline.",
             ],
           },
           {
@@ -84,7 +84,7 @@ function privacy(locale: "fr" | "en"): { title: string; sections: Section[] } {
           {
             title: "Ce que nous gardons",
             body: [
-              "Ton adresse email, et ton nom et identifiant Google si tu te connectes avec Google. Les sessions de connexion sont gardées sous forme de hachage.",
+              "Ton adresse email, et ton nom et identifiant Google ou Microsoft si tu te connectes avec l'un d'eux. Les sessions de connexion sont gardées sous forme de hachage.",
               "Tes plongées : le pseudo et la créature choisis, tes réponses et tes scores. Les salles sont supprimées après 7 jours.",
               "Ton fichier PowerPoint n'est jamais envoyé : il est lu dans ton navigateur, et seul son texte part au serveur.",
             ],
@@ -110,7 +110,7 @@ function privacy(locale: "fr" | "en"): { title: string; sections: Section[] } {
           {
             title: "What we keep",
             body: [
-              "Your email address, and your Google name and id if you sign in with Google. Sign-in sessions are stored hashed.",
+              "Your email address, and your Google or Microsoft name and id if you sign in with one of them. Sign-in sessions are stored hashed.",
               "Your dives: the nickname and creature you chose, your answers and your scores. Rooms are deleted after 7 days.",
               "Your PowerPoint file is never uploaded: it is read in your browser, and only its text goes to the server.",
             ],

@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { refreshAccount, useAccount } from "@/hooks/use-account";
 import { useScene } from "@/hooks/use-scene";
 import { api, errorKey } from "@/lib/client/api";
-import { FREE_DIVES_PER_DAY } from "@/lib/game/plans";
+import { FREE_UPLOADS_PER_DAY } from "@/lib/game/plans";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { useI18n } from "@/lib/i18n/provider";
 
@@ -33,6 +33,31 @@ function GoogleMark() {
   );
 }
 
+/** Microsoft's four squares. */
+function MicrosoftMark() {
+  return (
+    <svg aria-hidden viewBox="0 0 21 21" className="size-5">
+      <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+      <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+    </svg>
+  );
+}
+
+const OAUTH_BUTTON = buttonVariants({
+  variant: "secondary",
+  size: "lg",
+  className: "w-full !normal-case max-sm:px-3 max-sm:text-xl max-sm:tracking-[0.04em]",
+});
+
+const OAUTH_ERRORS: Record<string, MessageKey> = {
+  google: "login.error.google",
+  microsoft: "login.error.microsoft",
+  microsoft_email: "login.error.microsoft_email",
+  microsoft_unverified: "login.error.microsoft_unverified",
+};
+
 export function LoginClient() {
   const { t, locale } = useI18n();
   const router = useRouter();
@@ -45,7 +70,8 @@ export function LoginClient() {
   useScene({ waterline: "-45vh", depth: 0.12, reef: true });
 
   useEffect(() => {
-    if (params.get("error") === "google") toast.error(t("login.error.google"));
+    const key = OAUTH_ERRORS[params.get("error") ?? ""];
+    if (key) toast.error(t(key), { duration: key === "login.error.microsoft_email" || key === "login.error.microsoft_unverified" ? 12_000 : undefined });
   }, [params, t]);
 
   useEffect(() => {
@@ -79,8 +105,9 @@ export function LoginClient() {
     );
   }
 
-  const methods = me?.methods ?? { email: false, google: false };
-  const none = !methods.email && !methods.google;
+  const methods = me?.methods ?? { email: false, google: false, microsoft: false };
+  const oauth = methods.google || methods.microsoft;
+  const none = !methods.email && !oauth;
 
   return (
     <div className="mx-auto flex w-full max-w-[460px] flex-col gap-7 px-4 pt-16 pb-16">
@@ -89,7 +116,7 @@ export function LoginClient() {
         <h1 data-testid="login-title" className="glitch glitch-sm text-5xl tracking-[0.08em] uppercase">
           {t("login.title")}
         </h1>
-        <p className="font-display text-lg leading-snug text-drift">{t("login.sub", { n: FREE_DIVES_PER_DAY })}</p>
+        <p className="font-display text-lg leading-snug text-drift">{t("login.sub", { n: FREE_UPLOADS_PER_DAY })}</p>
       </header>
 
       {sent ? (
@@ -115,17 +142,31 @@ export function LoginClient() {
       ) : (
         <section className="panel flex flex-col gap-5 p-6">
           {none && <p className="font-display text-lg leading-snug text-drift">{t("login.none")}</p>}
-          {methods.google && (
-            <a
-              href={`/api/auth/google?next=${encodeURIComponent(next)}`}
-              data-testid="login-google"
-              className={buttonVariants({ variant: "secondary", size: "lg", className: "w-full !normal-case" })}
-            >
-              <GoogleMark />
-              {t("login.google")}
-            </a>
+          {oauth && (
+            <div className="flex flex-col gap-3">
+              {methods.google && (
+                <a
+                  href={`/api/auth/google?next=${encodeURIComponent(next)}`}
+                  data-testid="login-google"
+                  className={OAUTH_BUTTON}
+                >
+                  <GoogleMark />
+                  {t("login.google")}
+                </a>
+              )}
+              {methods.microsoft && (
+                <a
+                  href={`/api/auth/microsoft?next=${encodeURIComponent(next)}`}
+                  data-testid="login-microsoft"
+                  className={OAUTH_BUTTON}
+                >
+                  <MicrosoftMark />
+                  {t("login.microsoft")}
+                </a>
+              )}
+            </div>
           )}
-          {methods.google && methods.email && (
+          {oauth && methods.email && (
             <div className="flex items-center gap-3 font-display text-lg text-drift uppercase">
               <span className="h-px flex-1 bg-line" />
               {t("login.or")}
