@@ -19,6 +19,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast: "cn-toast font-display !text-lg !tracking-wide",
+          description: "!font-display !text-base !text-drift",
+          actionButton:
+            "!h-8 !rounded-none !bg-coral !px-3 !font-display !text-base !tracking-[0.14em] !text-abyss !uppercase !shadow-[0_0_0_2px_var(--color-abyss),0_2px_0_2px_#7d1d3c] hover:!brightness-110",
         },
       }}
       {...props}
