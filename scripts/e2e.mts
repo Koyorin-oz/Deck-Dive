@@ -14,6 +14,8 @@
  *    toast, and messages both ways.
  * 6. A Free account's daily PowerPoints: counted per deck, refused past the
  *    limit with the uploads left, and starter packs still open after.
+ * 7. "Why was I wrong?": wrong answers explained at the reveal, on the
+ *    revision sheet and at the end of a Daily Dive, never before the reveal.
  *
  * With SHOTS=1 it also refreshes the README screenshots in docs/preview.
  * With VIDEO_DIR=folder it records each browser there, with a visible pointer.
@@ -519,6 +521,17 @@ async function pptxDive(browser: Browser) {
   check((await page.locator("article").count()) === 5, "the solo revision sheet lists all five questions");
   const sourced = await page.locator("article footer", { hasText: /slide \d+/ }).count();
   check(sourced === 5, "every question cites the deck and slide it came from");
+  check((await page.locator('[data-testid="why-toggle"]').count()) === 0, "questions from a PowerPoint offer no \"Why?\"");
+  const room = /\/room\/([A-Z]{5})\/review$/.exec(page.url())?.[1] ?? "";
+  const seat = await page.evaluate((c) => JSON.parse(localStorage.getItem(`deckdive:room:${c}`)!).token as string, room);
+  const refused = await page.request.post(`${BASE}/api/rooms/${room}/explain`, {
+    headers: { "x-player-token": seat },
+    data: { index: 0, lang: LANG },
+  });
+  check(
+    refused.status() === 403 && ((await refused.json()) as { error?: string }).error === "explain_unavailable",
+    "and the server refuses to explain them",
+  );
   await diver.context!.close();
 }
 
@@ -926,6 +939,130 @@ async function quotaScenario(browser: Browser) {
   await diver.context!.close();
 }
 
+/** Opens "Why?" on the reveal on screen and returns the explanations it shows. */
+async function whyOnReveal(page: Page, count: number): Promise<{ texts: string[]; sources: string[] }> {
+  await press(page, page.locator('[data-testid="why-button"]'));
+  const items = page.locator('[data-testid="why-panel"] [data-testid="why-item"]');
+  await items.nth(count - 1).waitFor({ timeout: 15000 });
+  await pause(page, 2600);
+  return {
+    texts: await items.allInnerTexts(),
+    sources: await items.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-source") ?? "")),
+  };
+}
+
+async function explainScenario(browser: Browser) {
+  const { ai } = (await (await fetch(`${BASE}/api/config`)).json()) as { ai: boolean };
+  console.log(`\n== Why was I wrong? ${ai ? "explanations written by the model" : "no AI key, fallback explanations"} ==`);
+  const fallback = LANG === "fr" ? /ne fait pas partie des réponses attendues|Presque/ : /is not one of the expected answers|Almost/;
+  const key = answerKey(["ocean"], LANG);
+  const random = seeded(5);
+  const diver: Diver = { name: "Kxyorin", avatarIndex: 6, skill: 1, thinkMs: 500 };
+  const page = await open(browser, diver);
+  await signIn(page, BASE, diver.name);
+  await page.goto(`${BASE}/new`, { waitUntil: "networkidle" });
+  await press(page, page.locator('[data-testid="source-starters"]'));
+  await press(page, page.locator('[data-testid="starter-ocean"]'));
+  await fillProfile(page, diver);
+  await page.locator('[aria-labelledby="question-count"] button').first().click();
+  await press(page, page.locator('[data-testid="create-solo"]'));
+  await page.waitForURL(/\/room\/[A-Z]{5}$/);
+  const code = page.url().slice(-5);
+  const token = await page.evaluate((c) => JSON.parse(localStorage.getItem(`deckdive:room:${c}`)!).token as string, code);
+  const explain = (index: number) =>
+    page.request.post(`${BASE}/api/rooms/${code}/explain`, { headers: { "x-player-token": token }, data: { index, lang: LANG } });
+
+  let missedTyped = false;
+  let missedPick = false;
+  for (let q = 0; q < 5; q++) {
+    await page.waitForSelector(READY, { timeout: 20000 });
+    const known = key.get((await prompt(page).innerText()).trim());
+    const type = await questionType(page);
+    if (type === "open" && !missedTyped && known) {
+      await pause(page, 800);
+      check((await submitTyped(page, "plouf")) !== "correct", '"plouf" is a miss');
+      const early = await explain(q);
+      check(
+        early.status() === 409 && ((await early.json()) as { error?: string }).error === "not_revealed",
+        "no explanation while the question can still be answered",
+      );
+      await pause(page, 600);
+      await submitTyped(page, "glouglou");
+      await pause(page, 600);
+      await pass(page);
+      await page.waitForSelector('[data-testid="outcome"][data-outcome="wrong"]');
+      const { texts, sources } = await whyOnReveal(page, 2);
+      check(texts.length === 2 && texts[0].includes("plouf") && texts[1].includes("glouglou"), "the reveal explains both wrong tries");
+      if (!ai) check(sources.every((s) => s === "fallback") && texts.every((t) => fallback.test(t)), "without a key, the fallback explains them");
+      missedTyped = true;
+    } else if (type !== "open" && !missedPick && known) {
+      const labels = (await page.locator('[data-testid^="option-"]').allInnerTexts()).map((l) => l.replace(/^[A-D]\s*/, "").trim());
+      const wrong = labels.findIndex((label) => label !== known.answers[0]);
+      await pause(page, 800);
+      await press(page, page.locator(`[data-testid="option-${wrong}"]`));
+      await page.waitForSelector('[data-testid="outcome"][data-outcome="wrong"]');
+      const { texts } = await whyOnReveal(page, 1);
+      if (!ai) check(texts[0].includes(LANG === "fr" ? "Tu as choisi" : "You picked"), "a wrong pick is explained with the right option");
+      missedPick = true;
+    } else {
+      await answer(page, diver, key, random);
+      await page.waitForSelector('[data-testid="outcome"]');
+    }
+    await page.waitForSelector('[data-testid="outcome"]', { state: "detached", timeout: 20000 });
+  }
+  check(missedTyped, "a typed question was missed on purpose");
+
+  await page.waitForSelector('[data-testid="finale-title"]');
+  await pause(page, 800);
+  await press(page, page.getByRole("link", { name: L.review }));
+  await page.waitForURL(/\/review$/);
+  // A fresh load, so the sheet asks the server rather than reusing what the dive fetched.
+  await page.reload({ waitUntil: "networkidle" });
+  const card = page.locator('article[data-correct="false"]', { hasText: "glouglou" });
+  await card.waitFor();
+  check((await page.locator('[data-testid="why-item"]').count()) === 0, "explanations load only when asked for");
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/explain") && r.request().method() === "POST"),
+    press(page, card.locator('[data-testid="why-toggle"]')),
+  ]);
+  check(response.ok(), "the revision sheet asks for the explanation");
+  await card.locator('[data-testid="why-item"]').first().waitFor();
+  const sheet = await card.locator('[data-testid="why-item"]').allInnerTexts();
+  check(sheet.length === 2 && sheet[0].includes("plouf") && sheet[1].includes("glouglou"), "the sheet explains every wrong try, not only the last");
+  if (!ai) check(sheet.every((text) => fallback.test(text)), "the sheet shows the fallback");
+  await pause(page, 2500);
+  await diver.context!.close();
+
+  // The Daily Dive: a typed miss, "Why?" at its reveal, then the misses listed at the end.
+  const noor: Diver = { name: "Noor", avatarIndex: 2, skill: 0, thinkMs: 0, mobile: true };
+  const phone = await open(browser, noor);
+  await phone.goto(`${BASE}/daily`, { waitUntil: "networkidle" });
+  await fillProfile(phone, noor);
+  await press(phone, phone.locator('[data-testid="daily-go"]'));
+  await phone.waitForURL(/\/room\/[A-Z]{5}$/, { timeout: 60000 });
+  for (let q = 0; q < 7; q++) {
+    await phone.waitForSelector(READY, { timeout: 20000 });
+    if (q === 0) {
+      check((await submitTyped(phone, "plouf")) !== "correct", 'a Daily Dive prompt does not take "plouf"');
+      await pass(phone);
+      await phone.waitForSelector('[data-testid="outcome"][data-outcome="wrong"]');
+      const { texts } = await whyOnReveal(phone, 1);
+      check(texts[0].includes("plouf"), "the Daily Dive reveal explains the miss, on a phone");
+    } else {
+      await pass(phone);
+    }
+    await phone.waitForSelector('[data-testid="outcome"]', { state: "detached", timeout: 20000 });
+  }
+  const misses = phone.locator('[data-testid="daily-misses"]');
+  await misses.waitFor({ timeout: 20000 });
+  check((await misses.locator("li").count()) === 1, "the Daily Dive results list the prompt missed");
+  await press(phone, misses.locator('[data-testid="why-button"]'));
+  await misses.locator('[data-testid="why-item"]').waitFor();
+  check(true, "and explain it there too");
+  await pause(phone, 2000);
+  await noor.context!.close();
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/local/bin/google-chrome",
   args: ["--no-sandbox"],
@@ -939,6 +1076,7 @@ try {
   if (!only || only === "party") await lanternParty(browser);
   if (!only || only === "friends") await friendsScenario(browser);
   if (!only || only === "quota") await quotaScenario(browser);
+  if (!only || only === "explain") await explainScenario(browser);
   console.log("\nAll E2E checks passed.");
 } finally {
   await browser.close();
