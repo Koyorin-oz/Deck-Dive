@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckIcon, SparklesIcon, WifiOffIcon } from "lucide-react";
 import { toast } from "sonner";
 import { DeckDropzone, type LoadedDeck } from "@/components/create/deck-dropzone";
-import { DiveGate, diveBlocked, QuotaLine } from "@/components/account/dive-gate";
+import { DiveGate, diveBlocked, QuotaLine, quotaShortText } from "@/components/account/dive-gate";
 import { Generating } from "@/components/create/generating";
 import { PlayerFields } from "@/components/create/player-fields";
 import { Sprite } from "@/components/sea/sprite";
@@ -16,7 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { refreshAccount, useAccount } from "@/hooks/use-account";
 import { useProfile } from "@/hooks/use-profile";
 import { useScene } from "@/hooks/use-scene";
-import { api, ApiError, credentialsStore, errorKey } from "@/lib/client/api";
+import { api, ApiError, credentialsStore, errorKey, uploadsLeftIn } from "@/lib/client/api";
 import { sfx } from "@/lib/client/sound";
 import {
   DEFAULT_PARTY_LIVES,
@@ -70,7 +70,8 @@ export function CreateForm() {
   const [nameMissing, setNameMissing] = useState(false);
   const me = useAccount();
   const plan = PLAN_LIMITS[me?.account?.plan ?? "free"];
-  const blocked = diveBlocked(me);
+  const blocked = diveBlocked(me, source);
+  const uploadsLeft = me?.quota?.left ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -115,6 +116,10 @@ export function CreateForm() {
       toast.error(t("error.pro_only"));
       return;
     }
+    if (source === "decks" && uploadsLeft !== null && decks.length > uploadsLeft) {
+      toast.error(quotaShortText(t, uploadsLeft));
+      return;
+    }
     setPending(true);
     try {
       const created = await api.create({
@@ -136,8 +141,9 @@ export function CreateForm() {
       sfx.go();
       router.push(`/room/${created.code}`);
     } catch (error) {
-      toast.error(t(errorKey(error)));
-      // The session may have ended or the day's dives run out since the page loaded.
+      const left = uploadsLeftIn(error);
+      toast.error(left === null ? t(errorKey(error)) : quotaShortText(t, left));
+      // The session may have ended or the day's uploads run out since the page loaded.
       if (error instanceof ApiError && (error.code === "need_account" || error.code === "quota_reached")) {
         void refreshAccount();
       }
@@ -388,7 +394,7 @@ export function CreateForm() {
           </section>
 
           {me && blocked ? (
-            <DiveGate me={me} next={`/new${hash}`} />
+            <DiveGate me={me} next={`/new${hash}`} onStarters={() => setSource("starters")} />
           ) : (
             <div className="flex flex-col gap-5 px-1.5">
               <button
@@ -417,7 +423,7 @@ export function CreateForm() {
               <p className="text-center font-display text-lg leading-snug text-drift">
                 {party ? t("create.modes.party", { max: MAX_PARTY_PLAYERS }) : t("create.modes")}
               </p>
-              {me && <QuotaLine me={me} />}
+              {me && <QuotaLine me={me} source={source} selected={decks.length} />}
             </div>
           )}
         </div>
