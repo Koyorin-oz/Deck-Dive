@@ -243,6 +243,8 @@ async function insertPlayer(
 
 export interface NewRoom {
   decks: DeckInfo[];
+  /** PowerPoint files uploaded to open this room, counted against the plan. None for starters and rematches. */
+  uploads?: number;
   questions: Question[];
   pool: Question[];
   generator: Generator;
@@ -275,8 +277,8 @@ export async function createRoom(input: NewRoom): Promise<RoomCredentials> {
     const code = newRoomCode();
     const inserted = await sql<{ code: string }>(
       `insert into rooms (code, question_count, seconds_per_question, decks, questions, pool, generator,
-                          mode, is_public, party, daily_day, daily_diver, user_id)
-       values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb, $11, $12, $13)
+                          mode, is_public, party, daily_day, daily_diver, user_id, deck_count)
+       values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb, $11, $12, $13, $14)
        on conflict do nothing returning code`,
       [
         code,
@@ -292,6 +294,7 @@ export async function createRoom(input: NewRoom): Promise<RoomCredentials> {
         input.daily?.day ?? null,
         input.daily?.diver ?? null,
         input.userId ?? null,
+        input.uploads ?? 0,
       ],
     );
     if (inserted.length === 0 && input.daily) {
@@ -438,6 +441,20 @@ export async function listPublicRooms(): Promise<PublicRoom[]> {
     max: row.mode === "party" ? MAX_PARTY_PLAYERS : MAX_PLAYERS,
     decks: row.decks.map((deck) => deck.name),
   }));
+}
+
+/** The room a seat token belongs to, for inviting someone to it; null when the token has no seat there. */
+export async function seatRoom(
+  code: string,
+  token: string | null,
+): Promise<{ mode: GameMode; joinable: boolean } | null> {
+  if (!(await findPlayerId(code, token))) return null;
+  const rows = await sql<{ mode: GameMode; phase: Phase; daily_day: number | null }>(
+    `select mode, phase, daily_day from rooms where code = $1`,
+    [code],
+  );
+  const room = rows[0];
+  return room ? { mode: room.mode, joinable: room.phase === "lobby" && room.daily_day === null } : null;
 }
 
 export async function joinRoom(code: string, rawName: string, avatar: AvatarId): Promise<RoomCredentials> {

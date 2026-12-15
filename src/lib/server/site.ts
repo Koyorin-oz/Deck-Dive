@@ -22,3 +22,15 @@ export function siteOrigin(request: Request): string {
   const configured = process.env.SITE_URL?.trim() || process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
   return configured ? asOrigin(configured) : requestOrigin(request);
 }
+
+/**
+ * Where an OAuth start must send the browser first, so its state cookies sit
+ * on the address the provider sends it back to; null to carry on here. At
+ * most one hop: when that address redirects back here itself (deck-dive.com
+ * answers with a 308 to www.deck-dive.com), the second visit carries `hop=1`
+ * and goes ahead instead of looping.
+ */
+export function canonicalHop(request: Request, origin: string, path: string, next: string): string | null {
+  if (requestOrigin(request) === origin || new URL(request.url).searchParams.get("hop") === "1") return null;
+  return `${origin}${path}?next=${encodeURIComponent(next)}&hop=1`;
+}

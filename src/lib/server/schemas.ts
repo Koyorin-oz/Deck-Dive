@@ -10,8 +10,11 @@ import {
   MAX_SLIDES_PER_DECK,
   MAX_SLIDE_CHARS,
   PARTY_LIVES,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
   SECONDS_OPTIONS,
 } from "@/lib/game/constants";
+import { MAX_DM_CHARS, normalizeFriendCode } from "@/lib/game/friends";
 import { PLAN_LIMITS } from "@/lib/game/plans";
 import type { AvatarId } from "@/lib/game/types";
 import { STARTER_IDS } from "@/lib/questions/starters/catalog";
@@ -88,3 +91,31 @@ export const verifySchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{4
 export const typedAnswer = line(MAX_ANSWER_CHARS);
 
 export const chatLine = line(MAX_CHAT_CHARS);
+
+/** A friend code however it was typed: "abcd-2345", with spaces, or a whole share link. */
+export const friendCode = z
+  .string()
+  .max(200)
+  .transform((value, ctx) => {
+    const code = normalizeFriendCode(value);
+    if (code === null) {
+      ctx.addIssue({ code: "custom", message: "friend code" });
+      return z.NEVER;
+    }
+    return code;
+  });
+
+export const friendTargetSchema = z.object({ code: friendCode });
+export const friendRespondSchema = z.object({ code: friendCode, accept: z.boolean() });
+export const friendBlockSchema = z.object({ code: friendCode, block: z.boolean() });
+export const directMessageSchema = z.object({ text: line(MAX_DM_CHARS).refine((text) => text.length > 0) });
+export const roomInviteSchema = z.object({
+  code: friendCode,
+  room: z.string().regex(new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`)),
+});
+export const friendProfileSchema = hostSchema;
+/** Paging a conversation: before an id for older messages, after one for a poll. */
+export const threadQuery = z.object({
+  before: z.coerce.number().int().min(1).optional(),
+  after: z.coerce.number().int().min(0).optional(),
+});
