@@ -29,7 +29,9 @@ export async function POST(request: Request) {
     // A party has no set length: it gets the largest pool a dive can have.
     const wanted = party ? QUESTION_COUNTS[QUESTION_COUNTS.length - 1] : input.questionCount;
 
-    const admission = await admitDive();
+    // Every uploaded PowerPoint counts against the Free day, in a party too; starter packs never do.
+    const uploads = input.starters ? 0 : (input.decks?.length ?? 0);
+    const admission = await admitDive(uploads);
     if (!admission.ok) return admission.response;
     const plan = admission.limits;
     if (!party && !plan.questionCounts.includes(input.questionCount)) return fail("pro_only", 403);
@@ -67,6 +69,7 @@ export async function POST(request: Request) {
     const questions = party ? shuffle(pool) : pickQuestions(pool, input.questionCount);
     const credentials = await createRoom({
       decks,
+      uploads,
       questions,
       pool,
       generator,

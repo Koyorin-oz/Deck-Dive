@@ -6,8 +6,8 @@ import { normalizeCode, rematch } from "@/lib/server/store";
 export async function POST(request: Request, ctx: RouteContext<"/api/rooms/[code]/rematch">) {
   return handle(async () => {
     if (crossSite(request)) return fail("cross_site", 403);
-    // A rematch opens a new room: it counts as a dive of the day.
-    const admission = await admitDive();
+    // A rematch reuses the decks already uploaded: it takes an account but no upload of the day.
+    const admission = await admitDive(0);
     if (!admission.ok) return admission.response;
     if (!(await allow(limits.createRoom(clientKey(request))))) return fail("rate_limited", 429);
     const { code } = await ctx.params;
