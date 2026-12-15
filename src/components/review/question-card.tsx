@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckIcon, XIcon } from "lucide-react";
+import { WhyBlock } from "@/components/game/why-wrong";
 import type { ReviewItem } from "@/lib/game/types";
 import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
@@ -12,11 +13,14 @@ export function QuestionCard({
   item,
   playerCount,
   party = false,
+  seat,
 }: {
   item: ReviewItem;
   playerCount: number;
   /** A Lantern Party: one diver per question, so there is no class average to show. */
   party?: boolean;
+  /** The room and your seat in it, to ask why your answers were wrong. */
+  seat?: { code: string; token: string };
 }) {
   const { t } = useI18n();
   const theirs = item.askedTo !== null;
@@ -128,6 +132,10 @@ export function QuestionCard({
           <span className="mr-2 font-display text-xl tracking-[0.14em] text-lumen uppercase">{t("reveal.why")}</span>
           {item.explanation}
         </p>
+      )}
+
+      {seat && !item.correct && item.misses.length > 0 && (
+        <WhyBlock code={seat.code} token={seat.token} index={item.index} />
       )}
 
       <footer className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 font-display text-lg text-drift">

@@ -6,6 +6,7 @@ import { BookOpenCheckIcon, RotateCwIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Chat } from "@/components/game/chat";
 import { perches, Rock } from "@/components/game/ring";
+import { WhyButton } from "@/components/game/why-wrong";
 import { Sprite } from "@/components/sea/sprite";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useSecondsLeft } from "@/hooks/use-clock";
@@ -13,6 +14,7 @@ import { useRematch } from "@/hooks/use-rematch";
 import { api, errorKey } from "@/lib/client/api";
 import { sfx } from "@/lib/client/sound";
 import { MAX_ANSWER_CHARS } from "@/lib/game/constants";
+import { explanationsOffered } from "@/lib/game/explain";
 import type { PublicPlayer, PublicState, Verdict } from "@/lib/game/types";
 import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
@@ -380,6 +382,9 @@ export function PartyRoom({ code, state, token, offset, apply }: PartyRoomProps)
               )}
               {reveal.explanation !== "" && (
                 <p className="line-clamp-2 font-display text-lg leading-snug text-foam/85">{reveal.explanation}</p>
+              )}
+              {popped?.id === youId && open && (state.you?.text ?? "") !== "" && explanationsOffered(state.generator) && (
+                <WhyButton code={code} token={token} index={question.index} />
               )}
             </section>
           )}
