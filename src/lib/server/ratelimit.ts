@@ -76,4 +76,11 @@ export const limits = {
     { bucket: `dm-day:${userId}`, max: 1000, windowSeconds: DAY },
   ],
   roomInvite: (userId: string): Limit[] => [{ bucket: `invite:${userId}`, max: 40, windowSeconds: HOUR }],
+  /** "Why was I wrong?" requests. Generous: a whole class often shares one address, and most answers come from the cache. */
+  explain: (key: string): Limit[] => [{ bucket: `explain:${key}`, max: 600, windowSeconds: HOUR }],
+  /** Model calls for explanations: free for players, so a cap of their own, apart from the dives' AI budget. */
+  explainAi: (key: string): Limit[] => [
+    { bucket: `explain-ai:${key}`, max: 120, windowSeconds: HOUR },
+    { bucket: "explain-ai:all", max: envInt("EXPLAIN_DAILY_LIMIT", 2000), windowSeconds: DAY },
+  ],
 };
