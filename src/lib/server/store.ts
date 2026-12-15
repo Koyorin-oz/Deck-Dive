@@ -5,6 +5,7 @@ import {
   CHAT_HISTORY,
   CONNECTED_WINDOW_S,
   DEFAULT_PARTY_LIVES,
+  MAX_ANSWER_CHARS,
   MAX_ATTEMPTS,
   MAX_PARTY_PLAYERS,
   MAX_PLAYERS,
@@ -24,6 +25,7 @@ import {
   type RoomSnap,
 } from "@/lib/game/engine";
 import { judgeTiered, tierPoints } from "@/lib/game/daily";
+import { explanationOpen, explanationsOffered, wrongAttempts } from "@/lib/game/explain";
 import { judge } from "@/lib/game/match";
 import { burnFuse, newParty, passLantern, type PartyState } from "@/lib/game/party";
 import { pickQuestions, shuffle } from "@/lib/game/pick";
@@ -58,7 +60,9 @@ export class GameError extends Error {
       | "need_players"
       | "not_your_turn"
       | "slow_down"
-      | "already_played",
+      | "already_played"
+      | "not_revealed"
+      | "explain_unavailable",
     public readonly status: number,
   ) {
     super(code);
@@ -102,6 +106,7 @@ interface AnswerRow {
   elapsed_ms: number;
   attempts: number;
   final: boolean;
+  misses: string[] | null;
 }
 
 interface Snapshot {
@@ -148,7 +153,7 @@ async function loadSnapshot(code: string): Promise<Snapshot | null> {
       [code, CONNECTED_WINDOW_S],
     ),
     sql<AnswerRow>(
-      `select player_id, q_index, choice, text, correct, points, elapsed_ms, attempts, final
+      `select player_id, q_index, choice, text, correct, points, elapsed_ms, attempts, final, misses
          from answers where room_code = $1`,
       [code],
     ),
@@ -191,6 +196,7 @@ async function loadSnapshot(code: string): Promise<Snapshot | null> {
       elapsedMs: a.elapsed_ms,
       attempts: a.attempts,
       final: a.final,
+      misses: a.misses ?? [],
     })),
   };
 }
@@ -502,6 +508,17 @@ export async function startGame(code: string, token: string | null): Promise<Pub
   return state;
 }
 
+/** SQL for the list of wrong tries of a new answer row: the try in parameter `miss`, if it is one. */
+function firstMiss(miss: string): string {
+  return `case when ${miss}::text is null then '{}'::text[] else array[${miss}::text] end`;
+}
+
+/** SQL adding the try in parameter `miss` to the row's list, unless it is there already or the list is full. */
+function nextMiss(miss: string, cap: string): string {
+  return `case when ${miss}::text is null or ${miss}::text = any(answers.misses) or cardinality(answers.misses) >= ${cap}::int
+               then answers.misses else array_append(answers.misses, ${miss}::text) end`;
+}
+
 /** What a player sends for the question on screen: an option, a typed answer, or a pass. */
 export type Submission = { choice: number } | { text: string } | { pass: true };
 
@@ -552,13 +569,15 @@ export async function submitAnswer(
     // A daily answer is worth its rarity, however long it took.
     const points = tier !== null ? tierPoints(tier) : pointsFor(correct, elapsedMs, totalMs);
     // Each try replaces the last one until the answer is right, passed, or out of tries.
+    // Wrong tries are also kept one by one, for "Why was I wrong?".
     await sql(
-      `insert into answers (room_code, player_id, q_index, choice, text, correct, points, elapsed_ms, attempts, final)
-       values ($1, $2, $3, null, $4, $5, $6, $7, 1, $8)
+      `insert into answers (room_code, player_id, q_index, choice, text, correct, points, elapsed_ms, attempts, final, misses)
+       values ($1, $2, $3, null, $4, $5, $6, $7, 1, $8, ${firstMiss("$10")})
        on conflict (player_id, q_index) do update
          set text = coalesce(excluded.text, answers.text), correct = excluded.correct, points = excluded.points,
              elapsed_ms = excluded.elapsed_ms, attempts = answers.attempts + 1,
-             final = excluded.final or answers.attempts + 1 >= $9
+             final = excluded.final or answers.attempts + 1 >= $9,
+             misses = ${nextMiss("$10", "$9")}
        where answers.final = false`,
       [
         code,
@@ -570,6 +589,7 @@ export async function submitAnswer(
         elapsed,
         correct || "pass" in submission || MAX_ATTEMPTS <= 1,
         MAX_ATTEMPTS,
+        !correct && text !== "" ? text.slice(0, MAX_ANSWER_CHARS) : null,
       ],
     );
   } else {
@@ -632,12 +652,12 @@ async function submitPartyAnswer(
     if (moved.length === 0) throw new GameError("too_late", 409);
   }
   await sql(
-    `insert into answers (room_code, player_id, q_index, choice, text, correct, points, elapsed_ms, attempts, final)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9)
+    `insert into answers (room_code, player_id, q_index, choice, text, correct, points, elapsed_ms, attempts, final, misses)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, ${firstMiss("$11")})
      on conflict (player_id, q_index) do update
        set choice = excluded.choice, text = coalesce(excluded.text, answers.text), correct = excluded.correct,
            points = excluded.points, elapsed_ms = excluded.elapsed_ms, attempts = answers.attempts + 1,
-           final = excluded.final
+           final = excluded.final, misses = ${nextMiss("$11", "$10")}
      where answers.final = false`,
     [
       room.code,
@@ -649,6 +669,9 @@ async function submitPartyAnswer(
       correct ? 1 : 0,
       Math.max(0, Math.round(room.now - (room.phaseStartedAt ?? room.now))),
       settled,
+      // A holder may retry for as long as the fuse burns: only the first few misses are kept.
+      MAX_ATTEMPTS,
+      !correct && text !== null ? text.slice(0, MAX_ANSWER_CHARS) : null,
     ],
   );
   return verdict;
@@ -673,6 +696,38 @@ export async function getReview(code: string, token: string | null): Promise<Rev
   const review = stored && buildReview(snap.room, stored.questions, snap.players, snap.answers, playerId);
   if (!review) throw new GameError("not_found", 404);
   return review;
+}
+
+/**
+ * The question at `index` and the caller's own wrong answers to it, for
+ * "Why was I wrong?". Refused until that question has been revealed, so the
+ * answer key never comes out while it can still be answered.
+ */
+export async function missesToExplain(
+  code: string,
+  token: string | null,
+  index: number,
+): Promise<{ question: Question; attempts: string[] }> {
+  const playerId = await findPlayerId(code, token);
+  if (!playerId) throw new GameError("not_player", 401);
+  const snap = await loadAndTick(code);
+  if (!snap) throw new GameError("not_found", 404);
+  if (!explanationsOffered(snap.room.generator)) throw new GameError("explain_unavailable", 403);
+  if (!explanationOpen(snap.room, index)) throw new GameError("not_revealed", 409);
+  const stored = await loadQuestions(code);
+  const questions = stored?.questions ?? [];
+  // A party deals its questions again in a loop; a classic dive has one per index.
+  const question =
+    snap.room.mode === "party"
+      ? questions.length > 0 && index <= snap.room.qIndex
+        ? questions[index % questions.length]
+        : undefined
+      : index < snap.room.questionCount
+        ? questions[index]
+        : undefined;
+  if (!question) throw new GameError("not_found", 404);
+  const answer = snap.answers.find((a) => a.playerId === playerId && a.qIndex === index);
+  return { question, attempts: wrongAttempts(question, answer) };
 }
 
 /**
