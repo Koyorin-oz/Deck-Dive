@@ -5,12 +5,14 @@ import { CheckIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { DepthGauge } from "@/components/game/depth-gauge";
 import { TypedAnswer } from "@/components/game/typed-answer";
+import { WhyButton } from "@/components/game/why-wrong";
 import { Sprite } from "@/components/sea/sprite";
 import { useAnimatedNumber, useSecondsLeft, useServerClock } from "@/hooks/use-clock";
 import { api, errorKey } from "@/lib/client/api";
 import { sfx } from "@/lib/client/sound";
 import { MAX_POINTS, TRENCH_DEPTH_M } from "@/lib/game/constants";
 import { tierOfPoints } from "@/lib/game/daily";
+import { explanationsOffered } from "@/lib/game/explain";
 import type { AvatarId, PublicState } from "@/lib/game/types";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { useI18n } from "@/lib/i18n/provider";
@@ -348,6 +350,9 @@ export function Dive({ code, state, token, offset, apply }: DiveProps) {
                 </p>
               )}
               {options}
+              {outcome === "wrong" && yours !== null && yours !== "" && explanationsOffered(state.generator) && (
+                <WhyButton code={code} token={token} index={question.index} />
+              )}
               {(crowd || (outcome === "correct" && open)) && (
                 <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 font-display text-lg text-drift">
                   {outcome === "correct" &&
