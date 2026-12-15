@@ -1,8 +1,10 @@
 import "server-only";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { cookies } from "next/headers";
+import { newFriendCode } from "@/lib/game/friends";
 import type { Plan } from "@/lib/game/plans";
 import { sql } from "./db";
+import { microsoftLink, type MicrosoftIdentity } from "./microsoft";
 
 export const SESSION_COOKIE = "deckdive_session";
 const SESSION_DAYS = 30;
@@ -42,15 +44,43 @@ export function safeNext(next: string | null | undefined): string {
   return typeof next === "string" && /^\/(?![/\\])[^\s]*$/.test(next) && next.length <= 200 ? next : "/";
 }
 
-/** Finds the account of an address, opening it on first sign-in. */
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "23505";
+}
+
+/** Opens an account with its own friend code; `onConflict` says what happens when the address has one. */
+async function insertUser(email: string, name: string, onConflict: string): Promise<string | null> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const rows = await sql<{ id: string }>(
+        `insert into users (id, email, name, friend_code) values ($1, $2, $3, $4)
+         on conflict (email) ${onConflict}
+         returning id`,
+        [randomBytes(12).toString("hex"), normalizeEmail(email), name.slice(0, 60), newFriendCode(randomInt)],
+      );
+      return rows[0]?.id ?? null;
+    } catch (error) {
+      // Two accounts drew the same friend code: draw again.
+      if (attempt < 4 && isUniqueViolation(error)) continue;
+      throw error;
+    }
+  }
+}
+
+/** Finds the account of an address, opening it on first sign-in with its own friend code. */
 export async function accountForEmail(email: string, name = ""): Promise<string> {
-  const rows = await sql<{ id: string }>(
-    `insert into users (id, email, name) values ($1, $2, $3)
-     on conflict (email) do update set name = case when users.name = '' then excluded.name else users.name end
-     returning id`,
-    [randomBytes(12).toString("hex"), normalizeEmail(email), name.slice(0, 60)],
+  const id = await insertUser(
+    email,
+    name,
+    `do update set name = case when users.name = '' then excluded.name else users.name end`,
   );
-  return rows[0].id;
+  if (id === null) throw new Error("account upsert returned no row");
+  return id;
+}
+
+/** Opens an account for an address no account has; null when one already does. */
+export async function createAccount(email: string, name = ""): Promise<string | null> {
+  return insertUser(email, name, "do nothing");
 }
 
 function cookieOptions(maxAge: number) {
@@ -158,7 +188,39 @@ export async function accountForGoogle(subject: string, email: string, name: str
   return id;
 }
 
-/** Short-lived cookies holding the Google sign-in state between the redirect and the callback. */
+export type MicrosoftSignIn = { ok: true; userId: string } | { ok: false; reason: "email_taken" | "email_unverified" };
+
+/**
+ * Signs in with Microsoft: the Microsoft account first, then, only when
+ * Microsoft verified the address, the account on it or a new one. See
+ * `microsoftLink`.
+ */
+export async function accountForMicrosoft(identity: MicrosoftIdentity): Promise<MicrosoftSignIn> {
+  const linked = await sql<{ user_id: string }>(
+    `select user_id from oauth_accounts where provider = 'microsoft' and subject = $1`,
+    [identity.subject],
+  );
+  const owner = linked[0]
+    ? []
+    : await sql<{ id: string }>(`select id from users where email = $1`, [normalizeEmail(identity.email)]);
+  const decision = microsoftLink({
+    linkedUserId: linked[0]?.user_id ?? null,
+    emailOwnerId: owner[0]?.id ?? null,
+    emailVerified: identity.emailVerified,
+  });
+  if (decision.kind === "linked") return { ok: true, userId: decision.userId };
+  if (decision.kind === "refuse") return { ok: false, reason: decision.reason };
+  const userId = decision.kind === "link" ? decision.userId : await createAccount(identity.email, identity.name);
+  // The address found an account between the lookup and the insert.
+  if (userId === null) return { ok: false, reason: "email_taken" };
+  await sql(
+    `insert into oauth_accounts (provider, subject, user_id) values ('microsoft', $1, $2) on conflict do nothing`,
+    [identity.subject, userId],
+  );
+  return { ok: true, userId };
+}
+
+/** Short-lived cookies holding a Google or Microsoft sign-in's state between the redirect and the callback. */
 export const OAUTH_COOKIES = { state: "deckdive_oauth_state", verifier: "deckdive_oauth_verifier", next: "deckdive_oauth_next" };
 
 export async function setOauthCookies(values: { state: string; verifier: string; next: string }): Promise<void> {
