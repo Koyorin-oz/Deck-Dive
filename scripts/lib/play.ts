@@ -9,7 +9,7 @@ export const prompt = (page: Page) => page.locator("h1").first();
  * Signs the page's browser in with a fresh account, the way the email link
  * does. Needs a server with no mail provider, which hands the link back.
  */
-export async function signIn(page: Page, base: string, name: string): Promise<void> {
+export async function signIn(page: Page, base: string, name: string): Promise<string> {
   const email = `${name.toLowerCase()}-${Date.now().toString(36)}@e2e.deckdive.test`;
   const sent = await page.request.post(`${base}/api/auth/email`, { data: { email, lang: "en" } });
   const { devLink } = (await sent.json()) as { devLink?: string | null };
@@ -17,6 +17,7 @@ export async function signIn(page: Page, base: string, name: string): Promise<vo
   const token = new URL(devLink).searchParams.get("token");
   const verified = await page.request.post(`${base}/api/auth/verify`, { data: { token } });
   if (!verified.ok()) throw new Error(`sign-in failed: ${verified.status()}`);
+  return email;
 }
 
 /** The question on screen can be answered: its options or its answer box are enabled. */
