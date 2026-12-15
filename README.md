@@ -149,6 +149,16 @@ For "Name a US state capital with a population over 500,000" answered "washingto
 - Without a key, past the daily cap, or when the call fails, times out or returns malformed JSON, the explanation is built from the answer key: "You picked X; the right answer was Y." for a pick, "Almost: check the spelling; the expected answer was Y." when the matcher found a typed answer close, and otherwise "X is not one of the expected answers (Y, …)." followed by the correction.
 - Explanations are free for everyone and count toward no plan. Model calls have caps of their own: 120 an hour per address, and `EXPLAIN_DAILY_LIMIT` (2,000 by default) a day across all users.
 
+## Owner dashboard
+
+`/admin` is the site owner's view, open only to the accounts listed in `ADMIN_EMAILS`; anyone else gets a 404, and the account page shows a **Dashboard** link to the owner. It refreshes every 15 seconds and shows:
+
+- Counts: accounts, accounts online in the last minute, Pro, sign-ups in the last 24 hours, divers in a room right now (guests included) and live rooms.
+- Every account: name, email, plan, sign-in methods, last IP address with the approximate city and country from Vercel's headers, last seen, sign-up date and dives in the last 7 days. Searchable, and filterable to online or Pro.
+- The rooms being played: code, kind, phase, decks, who opened it and the nicknames of the divers connected.
+
+Only signed-in accounts have an IP on record: their last address is written when they load a page or poll their inbox, at most every ten minutes unless it changes, and goes away with the account. Guests are never recorded. The privacy policy says so.
+
 ## Accounts and Pro
 
 Players never need an account: joining a room by code, link or QR code stays open to anyone. Opening a dive takes one, so the daily upload count follows a person rather than a browser.
@@ -376,6 +386,7 @@ GROQ_API_KEY=your-key
 | `AI_DAILY_LIMIT` | `200` | AI-generated dives per day across all users. Past it, dives use the offline generator. |
 | `EXPLAIN_DAILY_LIMIT` | `2000` | Model calls per day for "Why was I wrong?" across all users. Past it, explanations come from the answer key. |
 | `ROOMS_DAILY_LIMIT` | `3000` | Dives created per day across all users. |
+| `ADMIN_EMAILS` | none | Comma-separated emails that may open the `/admin` dashboard. Without it, nobody can. |
 | `DATABASE_URL` | none | Postgres connection string. Leave empty locally to use PGlite. |
 | `CRON_SECRET` | none | Lets the Vercel Cron job write tomorrow's Daily Dive ahead of time. Without it, the first diver of the day triggers the writing. |
 | `SITE_URL` | Vercel production domain | Public address used in link previews and in sign-in links. |

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogOutIcon } from "lucide-react";
+import { LayoutDashboardIcon, LogOutIcon } from "lucide-react";
 import { toast } from "sonner";
 import { uploadsLeftText } from "@/components/account/dive-gate";
 import { Sprite } from "@/components/sea/sprite";
@@ -109,6 +109,13 @@ export function AccountClient() {
           )}
         </div>
       </section>
+
+      {me.admin && (
+        <Link href="/admin" className={buttonVariants({ variant: "outline" })} data-testid="account-admin">
+          <LayoutDashboardIcon className="size-4" />
+          {t("account.admin")}
+        </Link>
+      )}
 
       <Button variant="outline" disabled={pending} onClick={() => void signOut()} data-testid="account-logout">
         <LogOutIcon className="size-4" />

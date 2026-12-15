@@ -12,6 +12,7 @@ import type {
   RoomCredentials,
   Verdict,
 } from "@/lib/game/types";
+import type { AdminOverview } from "@/lib/game/admin";
 import type { DirectMessage, FriendsList, Inbox, Person, Relation, Thread } from "@/lib/game/friends";
 import type { Plan } from "@/lib/game/plans";
 import type { StarterId } from "@/lib/questions/starters/catalog";
@@ -137,11 +138,14 @@ export interface Me {
   required: boolean;
   /** Pro can be bought here. */
   billing: boolean;
+  /** The site owner: the dashboard is open to them. */
+  admin: boolean;
 }
 
 export const api = {
   config: () => request<{ ai: boolean; provider: string | null; database: boolean }>("/api/config"),
   me: () => request<Me>("/api/auth/me"),
+  adminOverview: (signal?: AbortSignal) => request<AdminOverview>("/api/admin/overview", { signal }),
   loginEmail: (body: { email: string; lang: Locale; next?: string }) =>
     request<{ sent: true; devLink: string | null }>("/api/auth/email", { method: "POST", body }),
   verify: (token: string) => request<{ ok: true }>("/api/auth/verify", { method: "POST", body: { token } }),

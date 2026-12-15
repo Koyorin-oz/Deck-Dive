@@ -85,6 +85,7 @@ function privacy(locale: "fr" | "en"): { title: string; sections: Section[] } {
             title: "Ce que nous gardons",
             body: [
               "Ton adresse email, et ton nom et identifiant Google ou Microsoft si tu te connectes avec l'un d'eux. Les sessions de connexion sont gardées sous forme de hachage.",
+              "Si tu as un compte : la dernière adresse IP depuis laquelle tu t'es connecté, avec la ville et le pays approximatifs qu'en déduit notre hébergeur. Elle sert à la sécurité et à la lutte contre les abus, est remplacée à chaque visite, n'est visible que par l'administrateur du site et disparaît avec ton compte.",
               "Tes plongées : le pseudo et la créature choisis, tes réponses et tes scores. Les salles sont supprimées après 7 jours.",
               "Ton fichier PowerPoint n'est jamais envoyé : il est lu dans ton navigateur, et seul son texte part au serveur.",
             ],
@@ -111,6 +112,7 @@ function privacy(locale: "fr" | "en"): { title: string; sections: Section[] } {
             title: "What we keep",
             body: [
               "Your email address, and your Google or Microsoft name and id if you sign in with one of them. Sign-in sessions are stored hashed.",
+              "If you have an account: the last IP address you connected from, with the approximate city and country our host derives from it. It is used for security and against abuse, replaced on every visit, visible only to the site's administrator, and deleted with your account.",
               "Your dives: the nickname and creature you chose, your answers and your scores. Rooms are deleted after 7 days.",
               "Your PowerPoint file is never uploaded: it is read in your browser, and only its text goes to the server.",
             ],
